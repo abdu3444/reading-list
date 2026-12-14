@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import * as store from './booksStore.js';
-import { validateBook, parseId } from './validate.js';
+import { validateBook, parseId, GENRES } from './validate.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -17,9 +17,84 @@ function sendError(res, status, message) {
 }
 
 // ---------- books: read ----------
+const SORT_FIELDS = ['title', 'author', 'year', 'rating'];
+const ALLOWED_PARAMS = ['genre', 'read', 'q', 'sort', 'order', 'limit', 'page'];
+
+// Reads and checks the query string. Returns { error } or { options }.
+function parseListQuery(query) {
+  for (const [name, value] of Object.entries(query)) {
+    if (!ALLOWED_PARAMS.includes(name)) return { error: `unknown query parameter: ${name}` };
+    if (Array.isArray(value)) return { error: `query parameter "${name}" is repeated` };
+  }
+
+  const options = { genre: null, read: null, q: '', sort: 'id', order: 'asc', limit: 50, page: 1 };
+
+  if (query.genre !== undefined) {
+    if (!GENRES.includes(query.genre)) return { error: `genre must be one of: ${GENRES.join(', ')}` };
+    options.genre = query.genre;
+  }
+  if (query.read !== undefined) {
+    if (query.read !== 'true' && query.read !== 'false') return { error: 'read must be true or false' };
+    options.read = query.read === 'true';
+  }
+  if (query.q !== undefined) options.q = query.q.trim().toLowerCase();
+  if (query.sort !== undefined) {
+    if (!SORT_FIELDS.includes(query.sort)) return { error: `sort must be one of: ${SORT_FIELDS.join(', ')}` };
+    options.sort = query.sort;
+  }
+  if (query.order !== undefined) {
+    if (query.order !== 'asc' && query.order !== 'desc') return { error: 'order must be asc or desc' };
+    options.order = query.order;
+  }
+  if (query.limit !== undefined) {
+    const limit = parseId(query.limit);
+    if (limit === null || limit > 50) return { error: 'limit must be an integer from 1 to 50' };
+    options.limit = limit;
+  }
+  if (query.page !== undefined) {
+    const page = parseId(query.page);
+    if (page === null) return { error: 'page must be a positive integer' };
+    options.page = page;
+  }
+  return { options };
+}
+
+function compareBooks(a, b, field) {
+  if (field === 'title' || field === 'author') {
+    return a[field].localeCompare(b[field], undefined, { sensitivity: 'base' });
+  }
+  return a[field] - b[field];
+}
+
 app.get('/api/books', async (req, res) => {
+  const { error, options } = parseListQuery(req.query);
+  if (error) return sendError(res, 400, error);
+
   const books = await store.getAll();
-  res.json(books);
+
+  let result = books.filter(
+    (b) =>
+      (options.genre === null || b.genre === options.genre) &&
+      (options.read === null || b.read === options.read) &&
+      (options.q === '' ||
+        b.title.toLowerCase().includes(options.q) ||
+        b.author.toLowerCase().includes(options.q)),
+  );
+
+  // filter() already returned a new array, so sorting never changes the store
+  const direction = options.order === 'desc' ? -1 : 1;
+  result = [...result].sort((a, b) => {
+    if (options.sort === 'rating') {
+      // books without a rating always go last, in both directions
+      if (a.rating === null && b.rating === null) return a.id - b.id;
+      if (a.rating === null) return 1;
+      if (b.rating === null) return -1;
+    }
+    return direction * compareBooks(a, b, options.sort);
+  });
+
+  const start = (options.page - 1) * options.limit;
+  res.json(result.slice(start, start + options.limit));
 });
 
 app.get('/api/books/:id', async (req, res) => {
