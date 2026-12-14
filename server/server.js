@@ -32,6 +32,31 @@ app.get('/api/books/:id', async (req, res) => {
   res.json(book);
 });
 
+// two books may not have the same title + author (case-insensitive)
+async function isDuplicate(book, ignoreId = null) {
+  const books = await store.getAll();
+  return books.some(
+    (b) =>
+      b.id !== ignoreId &&
+      b.title.toLowerCase() === book.title.toLowerCase() &&
+      b.author.toLowerCase() === book.author.toLowerCase(),
+  );
+}
+
+// ---------- books: create ----------
+app.post('/api/books', async (req, res) => {
+  // the id in the body is ignored: validateBook only copies the known fields
+  const { errors, book } = validateBook(req.body);
+  if (errors.length > 0) return sendError(res, 400, errors.join('; '));
+
+  if (await isDuplicate(book)) {
+    return sendError(res, 409, 'a book with the same title and author already exists');
+  }
+
+  const created = await store.create(book);
+  res.status(201).location(`/api/books/${created.id}`).json(created);
+});
+
 app.listen(PORT, () => {
   console.log(`Reading List API running at http://localhost:${PORT}`);
   console.log(`Allowed client origin: ${CLIENT_ORIGIN}`);
