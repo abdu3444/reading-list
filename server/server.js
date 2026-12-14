@@ -213,6 +213,27 @@ app.get('/api/stats', async (req, res) => {
   res.json({ total: books.length, read, unread: books.length - read, averageRating, byGenre });
 });
 
+// ---------- demo route: proves that the error middleware catches async errors ----------
+app.get('/api/crash', async () => {
+  throw new Error('Deliberate crash to test the error handler');
+});
+
+// ---------- 404 fallback for unknown /api routes ----------
+app.use('/api', (req, res) => {
+  sendError(res, 404, 'Not found');
+});
+
+// ---------- error handler (four parameters, registered last) ----------
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  // malformed JSON in the request body (thrown by express.json())
+  if (err.type === 'entity.parse.failed') {
+    return sendError(res, 400, 'request body is not valid JSON');
+  }
+  console.error(err);
+  sendError(res, 500, 'Something went wrong');
+});
+
 app.listen(PORT, () => {
   console.log(`Reading List API running at http://localhost:${PORT}`);
   console.log(`Allowed client origin: ${CLIENT_ORIGIN}`);
