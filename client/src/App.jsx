@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getBooks, createBook, replaceBook } from './api/books.js'
+import { getBooks, createBook, replaceBook, updateBook, deleteBook } from './api/books.js'
 import BookList from './components/BookList.jsx'
 import Filters from './components/Filters.jsx'
 import BookForm from './components/BookForm.jsx'
@@ -14,7 +14,37 @@ function App() {
   const [reloadKey, setReloadKey] = useState(0)     // increase to load the list again
   const [editing, setEditing] = useState(null)      // the book being edited, or null
 
+  const [busyId, setBusyId] = useState(null)         // book with a request in progress
+  const [actionError, setActionError] = useState(null)
+
   const reload = () => setReloadKey((k) => k + 1)
+
+  // runs one PATCH/DELETE request for a book and shows the server's error if it fails
+  async function runAction(book, request) {
+    setBusyId(book.id)
+    setActionError(null)
+    try {
+      await request()
+      reload()
+    } catch (err) {
+      setActionError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleToggleRead = (book) =>
+    // a book that becomes "not read" cannot keep its rating
+    runAction(book, () =>
+      updateBook(book.id, book.read ? { read: false, rating: null } : { read: true }),
+    )
+
+  const handleRate = (book, rating) => runAction(book, () => updateBook(book.id, { rating }))
+
+  const handleDelete = (book) => {
+    if (!window.confirm(`Delete "${book.title}"?`)) return
+    runAction(book, () => deleteBook(book.id))
+  }
 
   // the screen changes only after the server confirms (no optimistic update)
   async function handleCreate(book) {
@@ -59,10 +89,18 @@ function App() {
         <BookForm onSubmit={handleCreate} />
       )}
       <Filters value={filters} onChange={setFilters} />
+      {actionError && <p className="error">{actionError}</p>}
       {loading && <p>Loading books...</p>}
       {error && <p className="error">Error: {error}</p>}
       {!loading && !error && books.length === 0 && <p>No books found.</p>}
-      {!loading && !error && books.length > 0 && <BookList books={books} onEdit={setEditing} />}
+      {!loading && !error && books.length > 0 && <BookList
+          books={books}
+          busyId={busyId}
+          onEdit={setEditing}
+          onToggleRead={handleToggleRead}
+          onRate={handleRate}
+          onDelete={handleDelete}
+        />}
     </div>
   )
 }
