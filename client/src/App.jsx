@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { getBooks, createBook, replaceBook, updateBook, deleteBook } from './api/books.js'
+import { getBooks, getStats, createBook, replaceBook, updateBook, deleteBook } from './api/books.js'
 import BookList from './components/BookList.jsx'
 import Filters from './components/Filters.jsx'
 import BookForm from './components/BookForm.jsx'
+import StatsPanel from './components/StatsPanel.jsx'
 
 const EMPTY_FILTERS = { q: '', genre: '', read: '', sort: '', order: 'asc' }
 
@@ -14,6 +15,8 @@ function App() {
   const [reloadKey, setReloadKey] = useState(0)     // increase to load the list again
   const [editing, setEditing] = useState(null)      // the book being edited, or null
 
+  const [stats, setStats] = useState(null)
+  const [statsError, setStatsError] = useState(null)
   const [busyId, setBusyId] = useState(null)         // book with a request in progress
   const [actionError, setActionError] = useState(null)
 
@@ -75,9 +78,24 @@ function App() {
     return () => controller.abort()
   }, [filters, reloadKey])
 
+  // statistics are loaded again after every successful change (reloadKey)
+  useEffect(() => {
+    const controller = new AbortController()
+    getStats(controller.signal)
+      .then((data) => {
+        setStats(data)
+        setStatsError(null)
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') setStatsError(err.message)
+      })
+    return () => controller.abort()
+  }, [reloadKey])
+
   return (
     <div className="container">
       <h1>Reading List</h1>
+      <StatsPanel stats={stats} error={statsError} />
       {editing ? (
         <BookForm
           key={editing.id}
