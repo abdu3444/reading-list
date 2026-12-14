@@ -197,6 +197,22 @@ app.delete('/api/books/:id', async (req, res) => {
   res.status(204).end();
 });
 
+// ---------- statistics (computed on every request, never stored) ----------
+app.get('/api/stats', async (req, res) => {
+  const books = await store.getAll();
+  const read = books.filter((b) => b.read).length;
+  const rated = books.filter((b) => b.rating !== null);
+  const averageRating =
+    rated.length === 0
+      ? null
+      : Math.round((rated.reduce((sum, b) => sum + b.rating, 0) / rated.length) * 10) / 10;
+
+  const byGenre = {};
+  for (const b of books) byGenre[b.genre] = (byGenre[b.genre] ?? 0) + 1;
+
+  res.json({ total: books.length, read, unread: books.length - read, averageRating, byGenre });
+});
+
 app.listen(PORT, () => {
   console.log(`Reading List API running at http://localhost:${PORT}`);
   console.log(`Allowed client origin: ${CLIENT_ORIGIN}`);
