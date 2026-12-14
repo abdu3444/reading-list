@@ -1,1 +1,415 @@
-# Reading List
+# Reading List – Assignment 9 (REST API + React client)
+
+**Student:** Abdurrahman Gözen – 230408029
+**Course:** CMP309 Web Programming
+
+## How to install and run
+Two terminals, one for each part.
+
+**Server** (port 3000 by default)
+```
+cd server
+npm install
+npm start                 # or: npm run dev   (node --watch)
+```
+Environment variables (optional):
+- `PORT` – default `3000`
+- `CLIENT_ORIGIN` – the only origin allowed by CORS, default `http://localhost:5173`
+
+**Client** (Vite, port 5173)
+```
+cd client
+cp .env.example .env      # VITE_API_URL=http://localhost:3000/api
+npm install
+npm run dev
+```
+No Vite proxy is used: the server sends the CORS headers itself with the `cors` package.
+
+## File organization
+```
+reading-list/
+├─ server/
+│  ├─ server.js       Express app: cors (one origin), express.json, routes, 404, error handler
+│  ├─ booksStore.js   In-memory data with async functions; never changes arrays/objects in place
+│  ├─ validate.js     Hand-written validation of a book and of ids
+│  ├─ package.json    "type": "module", start/dev scripts
+│  └─ package-lock.json
+├─ client/
+│  ├─ src/
+│  │  ├─ api/books.js         The only place with fetch; shared request() helper
+│  │  ├─ components/          BookList, BookForm, Filters, StatsPanel
+│  │  ├─ App.jsx              State, effects with AbortController, actions
+│  │  └─ main.jsx, index.css
+│  ├─ .env.example
+│  ├─ index.html
+│  └─ package.json
+├─ .gitignore                 node_modules/ and .env files
+└─ README.md
+```
+
+## API summary
+| Method and path | Success | Errors |
+|---|---|---|
+| GET `/api/books` (genre, read, q, sort, order, limit, page) | 200 | 400 |
+| GET `/api/books/:id` | 200 | 400, 404 |
+| POST `/api/books` | 201 + `Location` | 400, 409 |
+| PUT `/api/books/:id` | 200 | 400, 404, 409 |
+| PATCH `/api/books/:id` | 200 | 400, 404, 409 |
+| DELETE `/api/books/:id` | 204 | 400, 404 |
+| GET `/api/stats` | 200 | – |
+
+Every error has the shape `{ "error": "message" }`. Unknown `/api` routes answer
+404 `{ "error": "Not found" }`, malformed JSON answers 400, and any other error is logged on the
+server and answered with 500 `{ "error": "Something went wrong" }` (no stack trace).
+`GET /api/crash` is kept on purpose: it throws inside an async handler to show that the error
+middleware catches it (Express 5 passes rejected promises to the error handler).
+When sorting by `rating`, books without a rating are always last, in both directions.
+
+## Testing evidence (`curl --include`)
+```
+$ curl --include 'http://localhost:3000/api/stats'
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 127
+ETag: W/"7f-sJn2/ye/bKoIpceJGFQ5ZL29FUM"
+Date: Mon, 14 Dec 2026 18:04:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"total":6,"read":4,"unread":2,"averageRating":4.5,"byGenre":{"fiction":1,"fantasy":2,"science":1,"history":1,"non-fiction":1}}
+
+$ curl --include 'http://localhost:3000/api/books?genre=fantasy&sort=year&order=desc'
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 235
+ETag: W/"eb-oP0NUR8YwkCoHhfF5Ox9vqbX9WU"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+[{"id":5,"title":"The Name of the Wind","author":"Patrick Rothfuss","year":2007,"genre":"fantasy","read":false,"rating":null},{"id":2,"title":"The Hobbit","author":"J.R.R. Tolkien","year":1937,"genre":"fantasy","read":true,"rating":4}]
+
+$ curl --include 'http://localhost:3000/api/books/2'
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 108
+ETag: W/"6c-Njgao7QYoRqPB4F+UzLFWSwohrQ"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"id":2,"title":"The Hobbit","author":"J.R.R. Tolkien","year":1937,"genre":"fantasy","read":true,"rating":4}
+
+$ curl --include -X POST -H 'Content-Type: application/json' -d '{"title":"Neuromancer","author":"William Gibson","year":1984,"genre":"fiction"}' 'http://localhost:3000/api/books'
+HTTP/1.1 201 Created
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Location: /api/books/7
+Content-Type: application/json; charset=utf-8
+Content-Length: 113
+ETag: W/"71-7NYDRfmyyrqiRz86WTia9h4fQUk"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Neuromancer","author":"William Gibson","year":1984,"genre":"fiction","read":false,"rating":null,"id":7}
+
+$ curl --include -X POST -H 'Content-Type: application/json' -d '{"title":"","author":"X","year":3000,"genre":"poetry"}' 'http://localhost:3000/api/books'
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 170
+ETag: W/"aa-XYuh3l0TUfJr3qIhkxy2r+DoV0M"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"title must be 1 to 100 characters; year must be an integer between 1000 and 2026; genre must be one of: fiction, non-fiction, science, history, fantasy, other"}
+
+$ curl --include 'http://localhost:3000/api/books?genre=fiction&genre=history'
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 49
+ETag: W/"31-L668DxdWg/AfQ4jce2EvGE6C+I8"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"query parameter \"genre\" is repeated"}
+
+$ curl --include 'http://localhost:3000/api/books/999'
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 30
+ETag: W/"1e-OKreYE7OgYHeC9OibqdQGruKjUw"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"book 999 not found"}
+
+$ curl --include -X POST -H 'Content-Type: application/json' -d '{"title":"dune","author":"FRANK HERBERT","year":1965,"genre":"fiction"}' 'http://localhost:3000/api/books'
+HTTP/1.1 409 Conflict
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 64
+ETag: W/"40-Qpet0f2OiZLZ+EVJY6AqpxrpS7U"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"a book with the same title and author already exists"}
+
+$ curl --include -X PUT -H 'Content-Type: application/json' -d '{"title":"Neuromancer","author":"William Gibson","year":1984,"genre":"fiction","read":true,"rating":5}' 'http://localhost:3000/api/books/7'
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 109
+ETag: W/"6d-xmxYQBtbbyEDKyjrI5n5amIxs4I"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Neuromancer","author":"William Gibson","year":1984,"genre":"fiction","read":true,"rating":5,"id":7}
+
+$ curl --include -X PATCH -H 'Content-Type: application/json' -d '{"rating":4}' 'http://localhost:3000/api/books/7'
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 109
+ETag: W/"6d-1RHwxw5TqQC/klb6KIKWHKx1yHY"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Neuromancer","author":"William Gibson","year":1984,"genre":"fiction","read":true,"rating":4,"id":7}
+
+$ curl --include -X PUT -H 'Content-Type: application/json' -d '{"title":"Neuromancer","author":"William Gibson","year":1984,"genre":"fiction"}' 'http://localhost:3000/api/books/7'
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 113
+ETag: W/"71-7NYDRfmyyrqiRz86WTia9h4fQUk"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Neuromancer","author":"William Gibson","year":1984,"genre":"fiction","read":false,"rating":null,"id":7}
+
+$ curl --include -X DELETE 'http://localhost:3000/api/books/7'
+HTTP/1.1 204 No Content
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+
+
+$ curl --include -X DELETE 'http://localhost:3000/api/books/7'
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 28
+ETag: W/"1c-eVeBCqLvM0kE77yHCSaEWqurCPs"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"book 7 not found"}
+
+$ curl --include 'http://localhost:3000/api/stats'
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 127
+ETag: W/"7f-sJn2/ye/bKoIpceJGFQ5ZL29FUM"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"total":6,"read":4,"unread":2,"averageRating":4.5,"byGenre":{"fiction":1,"fantasy":2,"science":1,"history":1,"non-fiction":1}}
+
+$ curl --include -X POST -H 'Content-Type: application/json' -d '{bad json' 'http://localhost:3000/api/books'
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 42
+ETag: W/"2a-Qgsc3+CTk0FJJvpzoYU2rrEsF7o"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"request body is not valid JSON"}
+
+$ curl --include 'http://localhost:3000/api/books/abc'
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 41
+ETag: W/"29-eiZTR092ClXGPeHi/BDwiytO0ew"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"id must be a positive integer"}
+
+$ curl --include 'http://localhost:3000/api/nothing-here'
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 21
+ETag: W/"15-bm7tJgu8FHlq5QU+Y6gDxOGPfRc"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Not found"}
+
+$ curl --include 'http://localhost:3000/api/crash'
+HTTP/1.1 500 Internal Server Error
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 32
+ETag: W/"20-cI8B1wZuBEyTE5ClDvphKZx7wd0"
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Something went wrong"}
+
+$ curl --include -X OPTIONS -H 'Origin: http://localhost:5173' -H 'Access-Control-Request-Method: PATCH' -H 'Access-Control-Request-Headers: content-type' 'http://localhost:3000/api/books/1'
+HTTP/1.1 204 No Content
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin, Access-Control-Request-Headers
+Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE
+Access-Control-Allow-Headers: content-type
+Content-Length: 0
+Date: Mon, 14 Dec 2026 18:05:00 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+```
+The two PUT requests on book 7 show the difference between PUT and PATCH: the first PUT set
+`read: true, rating: 5`, the PATCH changed only `rating` to 4, and the second PUT – without `read`
+and `rating` – replaced the whole book, so both went back to their defaults (`false` / `null`).
+
+### Preflight (browser Network tab)
+When the client sends `PATCH /api/books/1` with a JSON body, the browser first sends:
+```
+OPTIONS http://localhost:3000/api/books/1
+Origin: http://localhost:5173
+Access-Control-Request-Method: PATCH
+Access-Control-Request-Headers: content-type
+```
+and the server answers **204 No Content** with:
+```
+Access-Control-Allow-Origin: http://localhost:5173
+Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE
+Access-Control-Allow-Headers: content-type
+Vary: Origin, Access-Control-Request-Headers
+```
+Only after this answer does the browser send the real PATCH request.
+
+## Reasoning questions
+
+**Parameters.** The id identifies *which* resource the request is about, so it belongs in the path
+(`/api/books/3` is "book 3"). `genre` and `sort` do not name a resource; they only change how the
+same collection is shown, so they are optional query parameters. With `?id=3`, the URL would
+point to the collection, and PUT/PATCH/DELETE on "the collection with a filter" would be unclear;
+caching and 404 also make less sense.
+
+**Body parsing.** I moved `express.json()` below the routes. `req.body` was `undefined` in the
+route, so `POST /api/books` with a valid book answered **400** `{"error":"body must be a JSON
+object"}`. The JSON parser runs only for requests that reach it, and the route answered before
+that.
+
+**One response.** I removed the `return` before `sendError(res, 404, ...)` in
+`GET /api/books/:id` and requested `/api/books/999`. The client still got the 404, but the
+handler continued to `res.json(book)` and the server printed
+`Error [ERR_HTTP_HEADERS_SENT]: Cannot set headers after they are sent to the client`. Sending a
+response does not stop the function; only `return` does.
+
+**PUT and PATCH.** PATCH is better when the user toggles "read" or picks a rating in the list:
+only one field changes, and sending the whole book could overwrite a change made elsewhere. PUT is
+better in the Edit form, where the user sees and submits all fields: the book is replaced
+completely, and fields that were left empty go back to their defaults.
+
+**CORS.** I started the server with `CLIENT_ORIGIN=http://localhost:9999` and opened the client on
+port 5173. The console showed: *"Access to fetch at 'http://localhost:3000/api/books?order=asc'
+from origin 'http://localhost:5173' has been blocked by CORS policy: The
+'Access-Control-Allow-Origin' header has a value 'http://localhost:9999' that is not equal to the
+supplied origin"*, and the page showed "Failed to fetch". The server did receive and log the
+requests (`GET /api/books?order=asc (Origin: http://localhost:5173)`) and answered them; it is the
+**browser** that refuses to give the response to the page. curl is not a browser and does not
+apply the same-origin policy, so curl still works.
+
+**Validation.** The client form can be bypassed: anyone can send a request with curl, Postman or a
+modified page. The server is the only place the data really passes through, so it must check every
+request; client checks are only for a faster user experience.
+
+**State.** After restarting the server, the book I had added (Neuromancer) was gone and the list
+was back to the 6 seed books. The data lives only in the memory of the Node process
+(`booksStore.js`), so it disappears when the process stops. To keep it, the data has to be stored
+outside the process, for example in a database (next assignment) or a file.
+
+## Self-study notes
+- **URLSearchParams:** `getBooks()` builds the query with `params.set(key, value)` and leaves out
+  empty values; `toString()` encodes special characters (spaces, `&`, Turkish letters) safely.
+- **localeCompare:** title and author are sorted with
+  `a.localeCompare(b, undefined, { sensitivity: 'base' })`, so upper/lower case does not change
+  the order.
+- **import.meta.env:** Vite only exposes variables that start with `VITE_` to the browser code, so
+  secrets in `.env` without that prefix are not bundled. The client reads
+  `import.meta.env.VITE_API_URL`.
+- **204 in Express 5:** `res.status(204).end()` sends the status with no body; `request()` in the
+  client returns `null` for 204 instead of calling `response.json()`.
+- **AbortController:** every list request gets a signal; the effect's cleanup calls `abort()`, so a
+  slower old request is cancelled and its `AbortError` is ignored.
+- **Repeated query parameters:** Express's query parser turns `?genre=a&genre=b` into an array, so
+  the server answers 400 when a value is an array.
+
+## Challenges
+- Getting PATCH right: the merged book has to pass the same validation as a full book, and unknown
+  fields must be ignored.
+- Making sure nothing changes the stored array in place (sorting a copy, `map`/`filter` for updates).
+- Understanding that a CORS error is enforced by the browser, not by the server.
