@@ -1,0 +1,72 @@
+import { useState } from 'react'
+
+const GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy', 'other']
+const BLANK = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '' }
+
+function toForm(book) {
+  if (!book) return BLANK
+  return { ...book, year: String(book.year), rating: book.rating === null ? '' : String(book.rating) }
+}
+
+// BookForm - used for "Add a book" (POST) and "Edit" (PUT).
+// onSubmit must return a Promise; the server's error message is shown here.
+function BookForm({ initialBook, onSubmit, onCancel }) {
+  const [form, setForm] = useState(() => toForm(initialBook))
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState(null)
+
+  const set = (name) => (e) => {
+    const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value
+    setForm((prev) => ({ ...prev, [name]: value }))
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setPending(true)
+    setError(null)
+    const book = {
+      title: form.title,
+      author: form.author,
+      year: form.year === '' ? null : Number(form.year),
+      genre: form.genre,
+      read: form.read,
+      rating: form.rating === '' ? null : Number(form.rating),
+    }
+    try {
+      await onSubmit(book)
+      if (!initialBook) setForm(BLANK)
+    } catch (err) {
+      setError(err.message)       // e.g. duplicate book or invalid year
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <form className="book-form" onSubmit={handleSubmit}>
+      <h2>{initialBook ? `Edit "${initialBook.title}"` : 'Add a book'}</h2>
+      <input placeholder="Title" value={form.title} onChange={set('title')} />
+      <input placeholder="Author" value={form.author} onChange={set('author')} />
+      <input placeholder="Year" type="number" value={form.year} onChange={set('year')} />
+      <select value={form.genre} onChange={set('genre')}>
+        {GENRES.map((g) => <option key={g} value={g}>{g}</option>)}
+      </select>
+      <label>
+        <input type="checkbox" checked={form.read} onChange={set('read')} /> read
+      </label>
+      <select value={form.rating} onChange={set('rating')}>
+        <option value="">no rating</option>
+        {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} ★</option>)}
+      </select>
+      <div className="form-buttons">
+        <button type="submit" disabled={pending}>
+          {pending ? 'Saving...' : initialBook ? 'Save changes' : 'Add book'}
+        </button>
+        {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
+      </div>
+      {error && <p className="error">{error}</p>}
+    </form>
+  )
+}
+
+export default BookForm
