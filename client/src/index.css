@@ -136,3 +136,34 @@ select {
   gap: 6px;
   align-items: center;
 }
+
+/* Lab 10: tags and pages */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+}
+
+button.chip {
+  border: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+button.chip:hover {
+  text-decoration: underline;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.pagination span {
+  color: #666;
+  font-size: 0.9rem;
+}
