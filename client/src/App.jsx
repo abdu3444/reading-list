@@ -4,14 +4,20 @@ import BookList from './components/BookList.jsx'
 import Filters from './components/Filters.jsx'
 import BookForm from './components/BookForm.jsx'
 import StatsPanel from './components/StatsPanel.jsx'
+import Pagination from './components/Pagination.jsx'
+import { getAuthors } from './api/authors.js'
 
-const EMPTY_FILTERS = { q: '', genre: '', read: '', sort: '', order: 'asc' }
+const EMPTY_FILTERS = { q: '', author: '', tag: '', genre: '', read: '', sort: '', order: 'asc' }
+const PAGE_SIZE = 5
 
 function App() {
   const [books, setBooks] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [authors, setAuthors] = useState([])
   const [reloadKey, setReloadKey] = useState(0)     // increase to load the list again
   const [editing, setEditing] = useState(null)      // the book being edited, or null
 
@@ -21,6 +27,12 @@ function App() {
   const [actionError, setActionError] = useState(null)
 
   const reload = () => setReloadKey((k) => k + 1)
+
+  // a new filter starts again from page 1
+  const changeFilters = (next) => {
+    setFilters(next)
+    setPage(1)
+  }
 
   // runs one PATCH/DELETE request for a book and shows the server's error if it fails
   async function runAction(book, request) {
@@ -65,8 +77,16 @@ function App() {
     const controller = new AbortController()
     setLoading(true)
     setError(null)
-    getBooks(filters, controller.signal)
-      .then((data) => setBooks(data))
+    getBooks({ ...filters, page, limit: PAGE_SIZE }, controller.signal)
+      .then(({ books, total }) => {
+        // the last book of the last page was deleted: go back one page
+        if (books.length === 0 && total > 0 && page > 1) {
+          setPage(Math.ceil(total / PAGE_SIZE))
+          return
+        }
+        setBooks(books)
+        setTotal(total)
+      })
       .catch((err) => {
         if (err.name !== 'AbortError') setError(err.message)
       })
@@ -76,7 +96,18 @@ function App() {
     // cleanup: a newer filter change cancels the older request,
     // so an old response can never overwrite a newer one
     return () => controller.abort()
-  }, [filters, reloadKey])
+  }, [filters, page, reloadKey])
+
+  // authors for the form and the filter; the book counts change after edits
+  useEffect(() => {
+    const controller = new AbortController()
+    getAuthors(controller.signal)
+      .then(setAuthors)
+      .catch((err) => {
+        if (err.name !== 'AbortError') setActionError(`Authors: ${err.message}`)
+      })
+    return () => controller.abort()
+  }, [reloadKey])
 
   // statistics are loaded again after every successful change (reloadKey)
   useEffect(() => {
@@ -100,13 +131,14 @@ function App() {
         <BookForm
           key={editing.id}
           initialBook={editing}
+          authors={authors}
           onSubmit={handleReplace}
           onCancel={() => setEditing(null)}
         />
       ) : (
-        <BookForm onSubmit={handleCreate} />
+        <BookForm authors={authors} onSubmit={handleCreate} />
       )}
-      <Filters value={filters} onChange={setFilters} />
+      <Filters value={filters} authors={authors} onChange={changeFilters} />
       {actionError && <p className="error">{actionError}</p>}
       {loading && <p>Loading books...</p>}
       {error && <p className="error">Error: {error}</p>}
@@ -118,7 +150,9 @@ function App() {
           onToggleRead={handleToggleRead}
           onRate={handleRate}
           onDelete={handleDelete}
+          onTagClick={(tag) => changeFilters({ ...filters, tag })}
         />}
+      {!error && <Pagination page={page} limit={PAGE_SIZE} total={total} onPageChange={setPage} />}
     </div>
   )
 }
