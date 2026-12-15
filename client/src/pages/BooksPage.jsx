@@ -124,7 +124,7 @@ function BooksPage() {
   }, [reloadKey])
 
   return (
-    <div className="container">
+    <div className="books-page">
       <StatsPanel stats={stats} error={statsError} />
       {editing ? (
         <BookForm
