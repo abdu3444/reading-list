@@ -1,17 +1,22 @@
 // books.js - every request to the Reading List API lives here.
 // Components never build URLs or call fetch themselves.
 
+import { getToken } from '../auth/tokenStore.js'
+
 const BASE_URL = import.meta.env.VITE_API_URL
 
 // Shared helper: JSON only when there is a body, checks response.ok,
 // turns { error } into an Error, handles 204 No Content.
 // withHeaders: true -> returns { data, headers } instead of only the data
 export async function request(path, { method = 'GET', body, signal, withHeaders = false } = {}) {
-  const options = { method, signal }
-  if (body !== undefined) {
-    options.headers = { 'Content-Type': 'application/json' }
-    options.body = JSON.stringify(body)
-  }
+  const headers = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // send the token on every request when logged in
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const options = { method, signal, headers }
+  if (body !== undefined) options.body = JSON.stringify(body)
 
   const response = await fetch(`${BASE_URL}${path}`, options)
 
@@ -22,6 +27,11 @@ export async function request(path, { method = 'GET', body, signal, withHeaders 
     data = await response.json()
   } catch {
     // the body was not JSON
+  }
+
+  // an expired or invalid token: tell AuthContext so it can log out
+  if (response.status === 401 && token) {
+    window.dispatchEvent(new Event('auth:unauthorized'))
   }
 
   if (!response.ok) {
