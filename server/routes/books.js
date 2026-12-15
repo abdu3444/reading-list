@@ -72,7 +72,16 @@ router.put('/:id', async (req, res) => {
   const book = await Book.findById(req.params.id);
   if (!book) throw new HttpError(404, `book ${req.params.id} not found`);
 
-  book.overwrite({ read: false, rating: null, tags: [], ...data });
+  // every field is set; a missing required field becomes undefined -> 400
+  book.set({
+    title: data.title,
+    author: data.author,
+    year: data.year,
+    genre: data.genre,
+    read: data.read ?? false,
+    rating: data.rating ?? null,
+    tags: data.tags ?? [],
+  });
   await book.save(); // save() runs every validator, including rating needs read
   res.json(await findPopulated(book.id));
 });
