@@ -4,6 +4,7 @@ import 'dotenv/config';
 import { connectDB, disconnectDB } from './db.js';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
+import User from './models/User.js';
 
 const authors = [
   { name: 'Frank Herbert', country: 'USA', born: 1920 },
@@ -33,6 +34,10 @@ const books = [
 
 async function seed() {
   await connectDB();
+  // the seeded books belong to the admin account (run "npm run seed:admin" first)
+  const admin = await User.findOne({ role: 'admin' });
+  if (!admin) throw new Error('no admin account yet - run "npm run seed:admin" first');
+
   await Book.deleteMany({});
   await Author.deleteMany({});
   // create the unique indexes before inserting so the rules hold from the start
@@ -43,10 +48,10 @@ async function seed() {
   const idByName = new Map(savedAuthors.map((a) => [a.name, a._id]));
 
   const savedBooks = await Book.insertMany(
-    books.map((b) => ({ ...b, author: idByName.get(b.author) })),
+    books.map((b) => ({ ...b, author: idByName.get(b.author), owner: admin._id })),
   );
 
-  console.log(`Inserted ${savedAuthors.length} authors and ${savedBooks.length} books`);
+  console.log(`Inserted ${savedAuthors.length} authors and ${savedBooks.length} books (owner: ${admin.email})`);
 }
 
 seed()
