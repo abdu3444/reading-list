@@ -49,6 +49,13 @@ const bookSchema = new mongoose.Schema(
         },
       ],
     },
+    // the user who added the book; only this user or an admin may change it
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'owner is required'],
+      immutable: true,
+    },
     tags: {
       type: [{ type: String, trim: true, lowercase: true, maxlength: 30 }],
       default: [],
@@ -66,6 +73,7 @@ bookSchema.index({ title: 1, author: 1 }, { unique: true, collation: { locale: '
 // indexes for the filters used by GET /api/books
 bookSchema.index({ genre: 1 });
 bookSchema.index({ tags: 1 });
+bookSchema.index({ owner: 1 });
 
 bookSchema.set('toJSON', {
   virtuals: true,
