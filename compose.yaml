@@ -1,0 +1,19 @@
+# compose.yaml - local MongoDB for the Reading List API (Lab 10)
+# Start:  docker compose up -d      Stop: docker compose down
+# The named volume keeps the data when the container is removed.
+services:
+  mongo:
+    image: mongo:8
+    container_name: reading-list-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mongo-data:
