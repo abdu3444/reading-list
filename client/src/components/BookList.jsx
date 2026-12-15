@@ -1,5 +1,5 @@
 // BookList - shows the books; actions are passed in as props
-function BookList({ books, busyId, onEdit, onToggleRead, onRate, onDelete }) {
+function BookList({ books, busyId, onEdit, onToggleRead, onRate, onDelete, onTagClick }) {
   return (
     <ul className="book-list">
       {books.map((book) => {
@@ -7,11 +7,18 @@ function BookList({ books, busyId, onEdit, onToggleRead, onRate, onDelete }) {
         return (
           <li key={book.id} className="book">
             <div className="book-main">
-              <strong>{book.title}</strong> <span className="muted">by {book.author}</span>
+              <strong>{book.title}</strong> <span className="muted">by {book.author.name}</span>
               <div className="muted">
                 {book.year} · {book.genre} · {book.read ? 'read' : 'not read'}
                 {book.rating !== null && ` · ${'★'.repeat(book.rating)}`}
               </div>
+              {book.tags.length > 0 && (
+                <div className="tags">
+                  {book.tags.map((tag) => (
+                    <button key={tag} className="chip" onClick={() => onTagClick(tag)}>#{tag}</button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="book-actions">
               <label>
