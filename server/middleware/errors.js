@@ -14,6 +14,10 @@ export function translateError(err) {
   // our own errors thrown in the routes
   if (err instanceof HttpError) return [err.status, err.message];
 
+  // token problems from jsonwebtoken (requireAuth)
+  if (err.name === 'TokenExpiredError') return [401, 'token has expired, please log in again'];
+  if (err.name === 'JsonWebTokenError' || err.name === 'NotBeforeError') return [401, 'token is not valid'];
+
   // malformed JSON body (thrown by express.json())
   if (err.type === 'entity.parse.failed') return [400, 'request body is not valid JSON'];
 
@@ -33,6 +37,7 @@ export function translateError(err) {
   // unique index broken (title + author, or author name)
   if (err.code === 11000) {
     if (err.keyPattern?.name) return [409, 'an author with the same name already exists'];
+    if (err.keyPattern?.email) return [409, 'an account with this email already exists'];
     return [409, 'a book with the same title and author already exists'];
   }
 
