@@ -5,17 +5,25 @@ import { connectDB } from './db.js';
 import booksRouter from './routes/books.js';
 import authorsRouter from './routes/authors.js';
 import statsRouter from './routes/stats.js';
+import authRouter from './routes/auth.js';
 import { errorHandler } from './middleware/errors.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 
+// refuse to start without a signing secret instead of failing at the first login
+if (!process.env.JWT_SECRET) {
+  console.error('JWT_SECRET is not set. Copy .env.example to .env and set it.');
+  process.exit(1);
+}
+
 const app = express();
 
 // exposedHeaders: without it the browser hides X-Total-Count from fetch()
 app.use(cors({ origin: CLIENT_ORIGIN, exposedHeaders: ['X-Total-Count', 'Location'] }));
-app.use(express.json());
+app.use(express.json({ limit: '10kb' }));
 
+app.use('/api/auth', authRouter);
 app.use('/api/books', booksRouter);
 app.use('/api/authors', authorsRouter);
 app.use('/api/stats', statsRouter);
