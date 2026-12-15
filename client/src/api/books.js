@@ -5,7 +5,8 @@ const BASE_URL = import.meta.env.VITE_API_URL
 
 // Shared helper: JSON only when there is a body, checks response.ok,
 // turns { error } into an Error, handles 204 No Content.
-async function request(path, { method = 'GET', body, signal } = {}) {
+// withHeaders: true -> returns { data, headers } instead of only the data
+export async function request(path, { method = 'GET', body, signal, withHeaders = false } = {}) {
   const options = { method, signal }
   if (body !== undefined) {
     options.headers = { 'Content-Type': 'application/json' }
@@ -14,7 +15,7 @@ async function request(path, { method = 'GET', body, signal } = {}) {
 
   const response = await fetch(`${BASE_URL}${path}`, options)
 
-  if (response.status === 204) return null
+  if (response.status === 204) return withHeaders ? { data: null, headers: response.headers } : null
 
   let data = null
   try {
@@ -26,17 +27,19 @@ async function request(path, { method = 'GET', body, signal } = {}) {
   if (!response.ok) {
     throw new Error(data?.error ?? `Request failed with status ${response.status}`)
   }
-  return data
+  return withHeaders ? { data, headers: response.headers } : data
 }
 
-// query: { q, genre, read, sort, order } - empty values are left out
-export function getBooks(query = {}, signal) {
+// query: { q, genre, read, tag, author, sort, order, limit, page } - empty values are left out.
+// Resolves to { books, total }; total comes from the X-Total-Count header.
+export async function getBooks(query = {}, signal) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
     if (value !== '' && value !== null && value !== undefined) params.set(key, value)
   }
   const qs = params.toString()
-  return request(`/books${qs ? `?${qs}` : ''}`, { signal })
+  const { data, headers } = await request(`/books${qs ? `?${qs}` : ''}`, { signal, withHeaders: true })
+  return { books: data, total: Number(headers.get('X-Total-Count') ?? data.length) }
 }
 
 export const getStats = (signal) => request('/stats', { signal })
