@@ -1,3 +1,127 @@
+# Reading List – Assignment 11 (Authentication and authorization)
+
+**Abdurrahman Gözen – 230408029**
+
+Assignment 11 adds accounts to the Assignment 10 API: passwords hashed with **bcrypt**,
+**JWT** tokens, middleware for login and roles, and ownership rules for books.
+Tags: `assignment10-final` (before), `assignment11-final` (this version).
+
+## Setup additions
+
+```bash
+cd server
+cp .env.example .env      # set JWT_SECRET, JWT_EXPIRES_IN, ADMIN_EMAIL, ADMIN_PASSWORD
+docker compose up -d      # from the project folder, as in A10
+npm run seed:admin        # creates (or resets) the admin account
+npm run seed              # authors and books; the books belong to the admin
+npm run dev
+```
+
+The server refuses to start without `JWT_SECRET`. `seed.js` stops with a message if
+`seed:admin` has not been run.
+
+## Rules
+
+| Route | Guest | User | Admin |
+|---|---|---|---|
+| `GET /api/books`, `/api/books/:id`, `/api/authors`, `/api/stats` | ✓ | ✓ | ✓ |
+| `POST /api/auth/register`, `POST /api/auth/login` | ✓ | ✓ | ✓ |
+| `GET /api/auth/me` | 401 | ✓ | ✓ |
+| `POST /api/books` (owner = the logged-in user) | 401 | ✓ | ✓ |
+| `PUT / PATCH / DELETE /api/books/:id` | 401 | only own books, else 403 | ✓ |
+| `POST / PATCH / DELETE /api/authors` | 401 | 403 | ✓ |
+
+- `register` never reads a `role` from the body: every new account is `user`. Admins only come from `seed-admin.js`.
+- `login` gives the same `401 email or password is wrong` for an unknown email and a wrong password.
+- The password is checked (8–72 characters; bcrypt uses at most 72 bytes) and only the bcrypt hash (12 rounds) is saved. `passwordHash` has `select: false` and is removed in `toJSON`.
+- The token holds only `sub` (user id) and `role`, signed with HS256, valid for `JWT_EXPIRES_IN`.
+- A book's `owner` is set from the token, is `immutable` in the schema, and is never copied from the request body.
+
+## Middleware (`server/middleware/auth.js`)
+
+| Middleware | What it does | Error |
+|---|---|---|
+| `requireAuth` | reads `Authorization: Bearer <token>`, verifies it, sets `req.user = { id, role }` | 401 `authentication required` / `token is not valid` / `token has expired, please log in again` |
+| `requireRole(...roles)` | after `requireAuth`; checks `req.user.role` | 403 `this action needs the role: admin` |
+| `validateId` | rejects a malformed `:id` before any query | 400 `id must be a valid id` |
+| `canChange(user, doc)` | helper: owner or admin | used for 403 in the book routes |
+
+Checked in this repository without a database (`JWT_SECRET=test`):
+
+```
+[ 'next', { id: '64b000000000000000000001', role: 'user' } ]   valid token
+[ 401, 'authentication required' ]                              no header
+[ 401, 'token is not valid' ]                                   "Bearer abc"
+[ 401, 'token has expired, please log in again' ]               expired token
+[ 401, 'token is not valid' ]                                   signed with another secret
+[ 403, 'this action needs the role: admin' ]                    user on an admin route
+[ 400, 'id must be a valid id' ]                                validateId("xyz")
+true false true                                                 canChange: owner / other user / admin
+```
+
+User model check: the email `" Ali@Example.COM "` is saved as `ali@example.com`, `toJSON()` has no
+`passwordHash`, `comparePassword('secret123')` → `true`, `comparePassword('wrong')` → `false`.
+
+## Client
+
+- `auth/tokenStore.js` keeps the token in `localStorage` (inside `try/catch`).
+- `api/books.js` sends `Authorization: Bearer <token>` on every request; a `401` while logged in fires `auth:unauthorized`, and `AuthContext` logs out.
+- `auth/AuthContext.jsx`: `user`, `status` (`checking` / `guest` / `user`), `login`, `register`, `logout`, `canChange(book)`. A saved token is checked with `GET /api/auth/me` when the app starts.
+- `auth/ProtectedRoute.jsx`: waits while the token is checked, sends guests to `/login` and brings them back to the page they wanted.
+- Routes: `/` (books), `/login`, `/register`, `/books/new` (protected). Edit/rate/delete controls are shown only for the user's own books (or to an admin); the server still enforces the same rule.
+
+Browser test of the client with a mocked API (Playwright, Chromium):
+
+```
+guest nav: Reading List | Books | Log in | Register | action blocks: 0
+protected -> /login
+wrong pw: email or password is wrong
+after login -> /books/new | nav: Reading List | Books | Add a book | Ali | Log out
+list: ['Mine', 'Admins', 'New One'] | actions on: [1, 0, 1]
+after reload nav: Reading List | Books | Add a book | Ali | Log out
+after logout nav: Reading List | Books | Log in | Register | token: None
+errors: []
+```
+
+## Evidence to add from my own computer
+
+> **Note:** These need MongoDB and the running server on my own computer. They are
+> marked placeholders on purpose; no output here is made up.
+
+```bash
+npm run seed:admin
+curl -i -X POST http://localhost:3000/api/auth/register -H "Content-Type: application/json" \
+  -d '{"name":"Ali","email":"ali@example.com","password":"secret123"}'          # 201 + token
+curl -i -X POST http://localhost:3000/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"ali@example.com","password":"wrong-password"}'                 # 401
+curl -i -X POST http://localhost:3000/api/books -H "Content-Type: application/json" \
+  -d '{"title":"X","author":"<id>","year":2020,"genre":"fiction"}'              # 401 (no token)
+curl -i -X DELETE http://localhost:3000/api/books/<admin's book id> -H "Authorization: Bearer <Ali's token>"  # 403
+curl -i -X POST http://localhost:3000/api/authors -H "Authorization: Bearer <Ali's token>" \
+  -H "Content-Type: application/json" -d '{"name":"Someone"}'                  # 403
+curl -i http://localhost:3000/api/auth/me -H "Authorization: Bearer <admin token>"   # 200, no passwordHash
+docker exec -it reading-list-mongo mongosh reading-list --eval 'db.users.find({}, {email:1, role:1, passwordHash:1})'
+```
+```
+TODO (my computer): paste the output of each command above
+```
+
+## Reasoning (Assignment 11)
+
+- **Why bcrypt and not SHA-256?** bcrypt is slow on purpose and salts every hash, so the same
+  password gives different hashes and guessing is expensive.
+- **Why put the role in the token?** `requireRole` needs no database query. The cost: a role
+  change only takes effect when the user gets a new token (at most `JWT_EXPIRES_IN`).
+- **Why check ownership on the server when the client hides the buttons?** Anyone can send a
+  request with curl; hidden buttons are only for convenience.
+- **Why 401 vs 403?** 401 = we do not know who you are (no/invalid token); 403 = we know, but
+  you may not do this.
+- **Why `localStorage` for the token?** Simple and survives a reload; the risk is that any
+  script injected into the page (XSS) could read it. An `httpOnly` cookie would avoid that,
+  but needs CSRF protection.
+
+---
+
 # Reading List – Assignment 10 (MongoDB + Mongoose)
 
 **Abdurrahman Gözen – 230408029**
