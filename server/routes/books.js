@@ -4,14 +4,11 @@ import mongoose from 'mongoose';
 import Book from '../models/Book.js';
 import Author from '../models/Author.js';
 import { HttpError } from '../middleware/errors.js';
+import { requireAuth, validateId, canChange } from '../middleware/auth.js';
 import { parseListQuery, buildPipeline, toApiBook } from '../listQuery.js';
 
 const router = Router();
 const FIELDS = ['title', 'author', 'year', 'genre', 'read', 'rating', 'tags'];
-
-function checkId(id) {
-  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'id must be a valid id');
-}
 
 function checkBody(body) {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
@@ -35,6 +32,14 @@ async function checkAuthor(authorId) {
 
 const findPopulated = (id) => Book.findById(id).populate('author', 'name');
 
+// loads the book and checks that the logged-in user may change it
+async function loadForChange(req) {
+  const book = await Book.findById(req.params.id);
+  if (!book) throw new HttpError(404, `book ${req.params.id} not found`);
+  if (!canChange(req.user, book)) throw new HttpError(403, 'only the owner or an admin can change this book');
+  return book;
+}
+
 // GET /api/books - filters, search, sort, pages; total count in X-Total-Count
 router.get('/', async (req, res) => {
   const { error, options } = parseListQuery(req.query);
@@ -47,30 +52,27 @@ router.get('/', async (req, res) => {
   res.json(result.items.map(toApiBook));
 });
 
-router.get('/:id', async (req, res) => {
-  checkId(req.params.id);
+router.get('/:id', validateId, async (req, res) => {
   const book = await findPopulated(req.params.id);
   if (!book) throw new HttpError(404, `book ${req.params.id} not found`);
   res.json(book);
 });
 
-router.post('/', async (req, res) => {
+// logged-in users only; the owner is always the user from the token
+router.post('/', requireAuth, async (req, res) => {
   checkBody(req.body);
   const data = pick(req.body);
   await checkAuthor(data.author);
-  const created = await Book.create(data); // schema validation + unique index
+  const created = await Book.create({ ...data, owner: req.user.id }); // validation + unique index
   res.status(201).location(`/api/books/${created.id}`).json(await findPopulated(created.id));
 });
 
 // PUT replaces the whole book: fields that are not sent go back to defaults
-router.put('/:id', async (req, res) => {
-  checkId(req.params.id);
+router.put('/:id', requireAuth, validateId, async (req, res) => {
   checkBody(req.body);
+  const book = await loadForChange(req);
   const data = pick(req.body);
   await checkAuthor(data.author);
-
-  const book = await Book.findById(req.params.id);
-  if (!book) throw new HttpError(404, `book ${req.params.id} not found`);
 
   // every field is set; a missing required field becomes undefined -> 400
   book.set({
@@ -87,24 +89,20 @@ router.put('/:id', async (req, res) => {
 });
 
 // PATCH changes only the sent fields; the merged book is validated by save()
-router.patch('/:id', async (req, res) => {
-  checkId(req.params.id);
+router.patch('/:id', requireAuth, validateId, async (req, res) => {
   checkBody(req.body);
+  const book = await loadForChange(req);
   const data = pick(req.body);
   await checkAuthor(data.author);
-
-  const book = await Book.findById(req.params.id);
-  if (!book) throw new HttpError(404, `book ${req.params.id} not found`);
 
   book.set(data);
   await book.save();
   res.json(await findPopulated(book.id));
 });
 
-router.delete('/:id', async (req, res) => {
-  checkId(req.params.id);
-  const deleted = await Book.findByIdAndDelete(req.params.id);
-  if (!deleted) throw new HttpError(404, `book ${req.params.id} not found`);
+router.delete('/:id', requireAuth, validateId, async (req, res) => {
+  const book = await loadForChange(req);
+  await book.deleteOne();
   res.status(204).end();
 });
 
