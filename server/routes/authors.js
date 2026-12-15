@@ -1,16 +1,15 @@
 // routes/authors.js - /api/authors
 import { Router } from 'express';
-import mongoose from 'mongoose';
 import Author from '../models/Author.js';
 import Book from '../models/Book.js';
 import { HttpError } from '../middleware/errors.js';
+import { requireAuth, requireRole, validateId } from '../middleware/auth.js';
 
 const router = Router();
 const FIELDS = ['name', 'country', 'born'];
 
-function checkId(id) {
-  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'id must be a valid id');
-}
+// reading is public, changing the shared author list is for admins
+const adminOnly = [requireAuth, requireRole('admin')];
 
 function pick(body) {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
@@ -32,21 +31,19 @@ router.get('/', async (req, res) => {
   res.json(authors.map(({ _id, ...rest }) => ({ id: String(_id), ...rest })));
 });
 
-router.get('/:id', async (req, res) => {
-  checkId(req.params.id);
+router.get('/:id', validateId, async (req, res) => {
   const author = await Author.findById(req.params.id);
   if (!author) throw new HttpError(404, `author ${req.params.id} not found`);
   const books = await Book.find({ author: author._id }).sort({ year: 1 }).select('title year genre read rating');
   res.json({ ...author.toJSON(), books });
 });
 
-router.post('/', async (req, res) => {
+router.post('/', ...adminOnly, async (req, res) => {
   const created = await Author.create(pick(req.body));
   res.status(201).location(`/api/authors/${created.id}`).json(created);
 });
 
-router.patch('/:id', async (req, res) => {
-  checkId(req.params.id);
+router.patch('/:id', ...adminOnly, validateId, async (req, res) => {
   const author = await Author.findById(req.params.id);
   if (!author) throw new HttpError(404, `author ${req.params.id} not found`);
   author.set(pick(req.body));
@@ -55,8 +52,7 @@ router.patch('/:id', async (req, res) => {
 });
 
 // an author that still has books cannot be deleted (no dangling references)
-router.delete('/:id', async (req, res) => {
-  checkId(req.params.id);
+router.delete('/:id', ...adminOnly, validateId, async (req, res) => {
   const count = await Book.countDocuments({ author: req.params.id });
   if (count > 0) throw new HttpError(409, `author still has ${count} book(s)`);
   const deleted = await Author.findByIdAndDelete(req.params.id);
