@@ -3,10 +3,11 @@ import mongoose from 'mongoose';
 
 // an error with an HTTP status, thrown by our own checks in the routes
 export class HttpError extends Error {
-  constructor(status, message, details) {
+  constructor(status, message, details, headers) {
     super(message);
     this.status = status;
     this.details = details;
+    this.headers = headers; // e.g. WWW-Authenticate for a 401
   }
 }
 
@@ -25,9 +26,9 @@ export function translateDbError(err) {
   }
   if (err?.code === 11000) {
     // comes from the unique index, never from a search before the insert
-    const message = err.keyPattern?.name
-      ? 'an author with this name already exists'
-      : 'this author already has a book with this title';
+    let message = 'you already have a book with this title by this author';
+    if (err.keyPattern?.name) message = 'an author with this name already exists';
+    if (err.keyPattern?.email) message = 'an account with this email already exists';
     return { status: 409, body: { error: message } };
   }
   return null;
@@ -37,6 +38,7 @@ export function translateDbError(err) {
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
   if (err instanceof HttpError) {
+    if (err.headers) res.set(err.headers);
     const body = { error: err.message };
     if (err.details) body.details = err.details;
     return res.status(err.status).json(body);
