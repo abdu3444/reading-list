@@ -2,160 +2,226 @@
 
 **Abdurrahman Gözen – 230408029**
 
-Assignment 10 moves the Assignment 9 API from an in-memory array to MongoDB.
-The Assignment 9 version is kept in the tag `assignment9-final`; this version is
-tagged `assignment10-final`.
+The Assignment 9 Reading List now keeps its data in **MongoDB** (run locally with Docker Compose)
+through **Mongoose**. Books reference a second collection, **authors**, and have embedded **tags**.
+The API keeps the same style as before, plus authors, tags and paging.
 
-## What changed in Assignment 10
+- Previous version: tag `assignment9-final`. This version: tag `assignment10-final`.
+- No authentication in this assignment.
 
-| Before (A9) | Now (A10) |
-|---|---|
-| `booksStore.js` array, data lost on restart | MongoDB in Docker (`compose.yaml`, `mongo:8`, named volume `mongo-data`) |
-| hand-written `validate.js` | Mongoose schemas in `server/models/` (`Book`, `Author`) |
-| author stored as a text field | `Author` collection; a book stores the author's `ObjectId` and the API returns `author: { id, name }` |
-| numeric ids | MongoDB ObjectIds (an invalid id → `400`) |
-| duplicate check by looping over the array | unique compound index `{ title, author }` with a case-insensitive collation → error `11000` → `409` |
-| whole list in one response | pages: `limit` (1–50, default 10) and `page`; the total is sent in the `X-Total-Count` header |
-| — | `tags` on books, `?tag=` filter, `?author=<id>` filter, top tags in `/api/stats` |
-| one big `server.js` | `routes/books.js`, `routes/authors.js`, `routes/stats.js`, `middleware/errors.js`, `listQuery.js` |
+## Install and run
 
-## Install and run (Assignment 10)
+Requirements: Node.js (LTS), Docker Desktop.
 
 ```bash
-docker compose up -d                 # starts MongoDB 8 on localhost:27017
+# 1. database (from the repository root)
+docker compose up -d                 # MongoDB 8 on 127.0.0.1:27017, data in the volume "mongo-data"
+
+# 2. server
 cd server
 cp .env.example .env                 # PORT, CLIENT_ORIGIN, MONGODB_URI
 npm install
-npm run seed                         # 7 authors, 12 books
-npm run dev                          # http://localhost:3000
+npm run seed                         # empties both collections, inserts 7 authors and 12 books
+npm run dev                          # http://localhost:3000  (node --env-file=.env --watch)
 
-cd ../client
+# 3. client (second terminal)
+cd client
 cp .env.example .env                 # VITE_API_URL=http://localhost:3000/api
 npm install
 npm run dev                          # http://localhost:5173
 ```
 
-If MongoDB is not running the server stops at start-up with
-`Could not connect to MongoDB: connect ECONNREFUSED 127.0.0.1:27017` and a hint to run
-`docker compose up -d` (it does not listen and then fail on every request).
-
-## New and changed endpoints
-
-| Method | Path | Notes |
+| Variable | Where | Default |
 |---|---|---|
-| GET | `/api/books` | `genre`, `read`, `q` (title or author name), `tag`, `author` (author id), `sort` = `title`/`author`/`year`/`rating`/`created`, `order`, `limit`, `page`; header `X-Total-Count` |
-| GET | `/api/books/:id` | author populated |
-| POST / PUT / PATCH / DELETE | `/api/books/:id` | same status codes as A9; `author` must be an existing author id |
-| GET | `/api/authors` | sorted by name, with `bookCount` |
-| GET | `/api/authors/:id` | the author and their books |
-| POST / PATCH | `/api/authors` | unique name (case-insensitive) → `409` |
-| DELETE | `/api/authors/:id` | `409` while the author still has books |
-| GET | `/api/stats` | computed with one `$facet` aggregation; adds `topTags` |
+| `PORT` | server | `3000` |
+| `CLIENT_ORIGIN` | server | `http://localhost:5173` |
+| `MONGODB_URI` | server | `mongodb://127.0.0.1:27017/readinglist` |
+| `VITE_API_URL` | client | – (`http://localhost:3000/api`) |
 
-`cors()` is configured with `exposedHeaders: ['X-Total-Count', 'Location']`; without it the
-browser hides `X-Total-Count` from `fetch()` even though the response contains it.
+`.env` files are in `.gitignore`; only the `.env.example` files are committed.
 
-## Error translator (`server/middleware/errors.js`)
-
-| Error | Response |
-|---|---|
-| `HttpError` thrown in a route | its own status and message |
-| malformed JSON body | `400 request body is not valid JSON` |
-| `mongoose.Error.ValidationError` | `400`, all messages joined with `; ` |
-| `mongoose.Error.CastError` (e.g. bad ObjectId) | `400 id is not valid` |
-| MongoDB error code `11000` | `409` (book or author duplicate) |
-| server selection / network error | `503 database is not available` |
-| anything else | `500 Something went wrong` (logged) |
-
-Output of `translateError()` checked without a database (Node, this repository):
+## File organization
 
 ```
-[ 400, 'genre is required; year is required; author is required; title is required' ]
-[ 400, 'id is not valid' ]
-[ 409, 'a book with the same title and author already exists' ]
-[ 409, 'an author with the same name already exists' ]
-[ 404, 'book not found' ]
-[ 400, 'request body is not valid JSON' ]
+compose.yaml              MongoDB 8, port 127.0.0.1:27017, named volume
+server/
+  server.js               middleware, route registration, connect -> Model.init() -> listen
+  db.js                   connectDB / disconnectDB (serverSelectionTimeoutMS: 5000)
+  seed.js                 npm run seed
+  listQuery.js            checks the query string of GET /api/books -> filter, sort, skip, limit
+  models/toJSON.js        the toJSON transform shared by both schemas (id, no _id, no __v)
+  models/Author.js        name (unique), born
+  models/Book.js          all book rules, the rating validator, the tags validator, the unique index
+  handlers/books.js       /api/books handlers (find -> change -> save() for PUT and PATCH)
+  handlers/authors.js     /api/authors handlers (409 for an author who still has books)
+  handlers/stats.js       /api/stats with $group
+  handlers/common.js      checkId, checkBody, pick
+  middleware/errors.js    HttpError, translateDbError (the one helper), errorHandler
+client/src/
+  api/request.js          the shared fetch helper (error message + details)
+  api/books.js, api/authors.js
+  components/             BookForm, BookList, Filters, Pagination, StatsPanel, AuthorPanel, ErrorMessage
+  App.jsx
 ```
 
-## Evidence to add from my own computer
+`booksStore.js` and `validate.js` from Assignment 9 were deleted in their own commit.
+Routes are registered directly on `app` (`app.get`, `app.post`, ...); the handler functions live in
+plain modules and are imported with ES modules.
 
-> **Note:** The sections below need Docker and MongoDB running on my own computer.
-> They are left as marked placeholders on purpose; real output will be pasted here
-> after running the commands. No output in this section has been made up.
+## API summary
 
-### 1. `docker compose ps`
-```
-TODO (my computer): paste the output of `docker compose ps`
-```
+| Route | Success | Errors |
+|---|---|---|
+| `GET /api/authors` (sorted by name) | 200 | – |
+| `GET /api/authors/:id` | 200 | 400, 404 |
+| `POST /api/authors` | 201 + `Location` | 400, 409 |
+| `PATCH /api/authors/:id` | 200 | 400, 404, 409 |
+| `DELETE /api/authors/:id` | 204 | 400, 404, 409 (still has books) |
+| `GET /api/books` | 200 + `X-Total-Count` | 400 |
+| `GET /api/books/:id` (author populated) | 200 | 400, 404 |
+| `POST /api/books` | 201 + `Location` | 400, 409 |
+| `PUT /api/books/:id` (complete body) | 200 | 400, 404, 409 |
+| `PATCH /api/books/:id` | 200 | 400, 404, 409 |
+| `DELETE /api/books/:id` | 204 | 400, 404 |
+| `GET /api/stats` | 200 | – |
 
-### 2. `npm run seed`
-```
-TODO (my computer): paste the output (expected line: "Inserted 7 authors and 12 books")
-```
+Query options for `GET /api/books`: `genre`, `read`, `author` (id), `tag`, `q` (title, escaped before it
+becomes a regular expression), `sort` = `title` / `year` / `rating` / `createdAt` (default),
+`order` = `asc` / `desc`, `limit` (1–50, default 10), `page` (default 1). An invalid or repeated
+parameter is a 400. The page query and `countDocuments` run together with `Promise.all`; the
+count (same filter, before paging) is sent in `X-Total-Count`, which `cors` exposes.
 
-### 3. mongosh
+**Books without a rating when sorting by rating:** their rating is `null`, and MongoDB orders
+`null` before every number. So with `order=asc` they come **first**, and with `order=desc` they
+come **last**. I kept MongoDB's order instead of adding an extra field, and `_id` is the second sort
+key so that books with the same rating keep a stable order between pages.
+
+Errors: every error body is `{ "error": "..." }`; a validation failure adds `"details": [ ... ]`
+(one message per field). `translateDbError()` in `middleware/errors.js` is the one helper:
+`ValidationError` → 400 (+ details), `CastError` → 400, code `11000` → 409; anything else is a real
+server error → logged, `500 { "error": "Something went wrong" }`. Malformed JSON → 400 JSON,
+unknown `/api` route → `404 { "error": "Not found" }`.
+
+## Testing evidence (Section 7)
+
+> **To be completed on my own computer.** The commands below must be run against the real
+> database (Docker) and their real output pasted here. Nothing in this section is invented.
+
 ```bash
-docker exec -it reading-list-mongo mongosh reading-list
-db.books.countDocuments()
-db.books.getIndexes()
-db.books.find({ tags: "istanbul" }, { title: 1, _id: 0 })
-db.authors.find({}, { name: 1, _id: 0 }).sort({ name: 1 })
-```
-```
-TODO (my computer): paste the mongosh output
-```
-
-### 4. curl with the database
-```bash
-curl -i "http://localhost:3000/api/books?limit=5&page=2"      # X-Total-Count: 12
-curl -i "http://localhost:3000/api/books?tag=istanbul"
-curl -i "http://localhost:3000/api/books/abc"                 # 400 id is not valid
-curl -i -X POST http://localhost:3000/api/books -H "Content-Type: application/json" \
-  -d '{"title":"dune","author":"<Frank Herbert id>","year":1965,"genre":"fiction"}'   # 409
-curl -i -X DELETE http://localhost:3000/api/authors/<Orhan Pamuk id>                 # 409
-curl -i http://localhost:3000/api/stats
-```
-```
-TODO (my computer): paste the curl output
+curl --include "http://localhost:3000/api/books?genre=fiction&sort=year&limit=3"   # 200 + X-Total-Count
+curl --include http://localhost:3000/api/books/<book id>                            # 200, populated author
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" \
+  -d '{"title":"Silent House","author":"<Orhan Pamuk id>","year":1983,"genre":"fiction"}'   # 201 + Location
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" \
+  -d '{"title":"","year":3000,"genre":"poetry"}'                                        # 400 + details
+curl --include -X PATCH http://localhost:3000/api/books/<unread book id> -H "Content-Type: application/json" \
+  -d '{"rating":5}'                                                                     # 400 rating rule
+curl --include http://localhost:3000/api/books/abc                                     # 400 malformed id
+curl --include http://localhost:3000/api/books/64b000000000000000000000                # 404
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" \
+  -d '{"title":"X","author":"64b000000000000000000000","year":2000}'                    # 400 author
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" \
+  -d '{"title":"dune","author":"<Frank Herbert id>","year":1965}'                       # 409 duplicate
+curl --include -X DELETE http://localhost:3000/api/authors/<Frank Herbert id>          # 409
+curl --include -X DELETE http://localhost:3000/api/books/<id>                          # 204
+curl --include -X DELETE http://localhost:3000/api/books/<same id>                     # 404
+curl --include http://localhost:3000/api/stats                                         # before / after
 ```
 
-### 5. Data survives a restart
-```bash
-docker compose down && docker compose up -d     # the named volume keeps the data
-curl http://localhost:3000/api/stats            # same totals as before
 ```
-```
-TODO (my computer): paste the output (in Assignment 9 a restart reset the data)
+TODO (my computer): paste the full curl --include output here
 ```
 
-## Reasoning (Assignment 10)
+mongosh (inside the container): `docker exec -it reading-list-mongo mongosh readinglist`
 
-- **Why a reference for the author?** The name is stored once. Renaming an author changes
-  every book at once, and `/api/authors` can count books with one `$lookup`.
-  The cost is a join (`populate` or `$lookup`) on every read.
-- **Why an aggregation for the list?** Searching by author *name* and sorting by author
-  name need the author document, which only exists after `$lookup`. `$facet` returns one
-  page and the total count in a single query.
-- **Why do unrated books still go last?** MongoDB sorts `null` before numbers in ascending
-  order. The pipeline adds `noRating` (0/1) and sorts by it first, keeping the A9 rule.
-- **Why `save()` instead of `findByIdAndUpdate()` for PUT/PATCH?** The rule "rating only when
-  read is true" compares two fields. `save()` runs the validators with the whole document,
-  so the merged book is checked exactly like in A9.
-- **Why does the server only listen after `connectDB()`?** With `bufferCommands` off, a
-  request without a database would fail anyway; stopping at start-up gives a clear message.
-- **Why must the client read `X-Total-Count`?** The body is only one page, so the number
-  of pages cannot be computed from it.
+```
+db.books.findOne()      TODO: output + how the author is stored (an ObjectId, not the name)
+db.authors.findOne()    TODO: output
+db.books.getIndexes()   TODO: output + find "unique_title_author"
+```
 
-## Checked in this repository (without MongoDB)
+## Reasoning questions (Section 8)
 
-- Mongoose `validateSync()` on the `Book` schema: trimming, lower-case tags, and the four
-  messages for an empty title, year 3000, genre "poetry" and a rating on an unread book.
-- `parseListQuery()`: unknown genre, repeated `page`, invalid author id, `limit=51` → errors.
-- The client with a mocked API in Chromium (Playwright): page 1 shows books 1–5 of 7,
-  "Next" loads page 2 (`page=2&limit=5`), clicking `#istanbul` requests `tag=istanbul` and
-  goes back to page 1, the author list fills the form select, `topTags` appear in the stats.
-- Starting the server without MongoDB prints the connection error and exits with code 1.
+> The experiments must be run on my computer; the lines marked **Observed** are filled in
+> after running them. The explanations below are written from what I learned.
+
+**1. Persistence.** The data lives in MongoDB, not in the server process, so restarting the server
+should keep it. `docker compose down` removes the container but not the named volume
+`mongo-data` (the `volumes:` part of `compose.yaml`), so the data should come back after `up -d`;
+`down -v` also deletes the volume, so the collections should be empty afterwards.
+**Observed:** TODO
+
+**2. unique.** A second identical book makes MongoDB refuse the insert with a duplicate key error
+(`MongoServerError`, code **11000**). `unique` is not a validator: Mongoose only uses it to create
+an index, and MongoDB itself enforces it when the document is written. `translateDbError()` turns
+code 11000 into a 409. **Observed:** TODO (name and message of the error)
+
+**3. Update validators.** `findByIdAndUpdate` sends an update straight to MongoDB; by default
+Mongoose does not run the schema validators for it, and even with `runValidators: true` a
+validator that uses `this` (our rating rule) does not see the whole document. `find → change →
+save()` validates the complete book. **Observed:** TODO (year in the future with and without
+`runValidators`)
+
+**4. Not found vs invalid.** `"abc"` cannot be an ObjectId: Mongoose throws a `CastError`, and the
+API answers 400 before querying (`checkId`). `64b000000000000000000000` is a valid ObjectId, the
+query runs and returns `null`, so the API answers 404.
+
+**5. Embedding vs referencing.** Tags are short strings that belong only to one book and are
+always read with it, so they are embedded. An author is shared by many books and has its own
+data, so it is stored once and referenced. If authors needed only a name and were never edited
+or listed on their own, I could embed the name instead; if tags got their own data
+(description, colour), I would reference them.
+
+**6. Integrity and populate.** MongoDB does not check references, so without our check an author
+with books can be deleted. **Observed:** TODO (the book after deleting its author: `author` becomes
+`null` after populate). For a list of ten books populate sends **two** queries: one for the books
+and one `authors.find({ _id: { $in: [...] } })` for all their authors (visible with
+`mongoose.set('debug', true)`).
+
+**7. Secrets and configuration.** The connection string is only in `server/.env` (not committed,
+listed in `.gitignore`) and as a default in `db.js` (no password). `server/.env.example` shows the
+variable with a placeholder. A classmate or a hosted database (Atlas) changes only `MONGODB_URI`
+in their own `.env`; no code changes.
+
+## Self-study notes
+
+- **Case-insensitive unique title:** a unique compound index `{ title: 1, author: 1 }` with the
+  collation `{ locale: 'en', strength: 2 }`; strength 2 compares letters without upper/lower case.
+  Test: add "Dune" and then "dune" for the same author → the second gives 409.
+- **Statistics with `$group`:** one aggregation (`$facet` with two `$group` stages) so MongoDB does
+  the counting; the books are never all loaded into JavaScript. `$avg` ignores `null` ratings.
+- **`isValidObjectId` vs `isObjectIdOrHexString`:** `isValidObjectId` also accepts any 12-character
+  string and numbers (it checks if Mongoose *could* cast it); `isObjectIdOrHexString` only accepts
+  an ObjectId or a 24-character hex string. Both reject `"abc"`; I use `isValidObjectId` and
+  Mongoose's `CastError` as the second line of defence.
+- **Query log:** `mongoose.set('debug', true)` prints every query; it shows the extra `authors.find`
+  that `populate` sends.
+- **`lean()`:** returns plain objects instead of documents, so the `toJSON` transform does not run
+  and `_id` / `__v` would leak to the client. That is why the routes do not use `lean()`.
+- **MongoDB logs:** `docker compose logs mongo` (add `-f` to follow).
+
+## Client
+
+- `api/request.js` is the only place that calls `fetch`; errors carry `message`, `status` and
+  `details`.
+- Author select in the add/edit form, author name in the list, author filter, an Authors panel to
+  add and delete authors (a 409 shows the server's message).
+- Tags: comma-separated input, shown as clickable chips (click = filter by tag).
+- Paging with Previous / Next and "Page x of y" from `X-Total-Count`; after deleting the last book
+  of a page the client goes back one page.
+- A 400 shows its `details` list. Submit buttons are disabled while a request is running, and the
+  screen only changes after the server confirms.
+
+Checked here with a mocked API in Chromium (Playwright): the form showed
+`Validation failed / title is required / year must not be after 2026`, a new author appeared after
+the 201, and deleting an author with books showed the 409 message.
+
+## Challenges
+
+- Keeping the rating rule working for PATCH: it needs the whole document, so updates use
+  find → change → save() instead of `findByIdAndUpdate`.
+- The browser could not read `X-Total-Count` until it was added to `exposedHeaders` in `cors`.
+- Ids are now strings (ObjectIds), so every `id` comparison in the client had to use strings.
 
 ---
 
