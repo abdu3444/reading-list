@@ -1,17 +1,18 @@
 // seed.js - empties both collections and inserts the starting data.
 // Run with: npm run seed   (MongoDB must be running: docker compose up -d)
+// Safe to run again and again: it always starts from empty collections.
 import { connectDB, disconnectDB } from './db.js';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
 
 const authors = [
-  { name: 'Frank Herbert', country: 'USA', born: 1920 },
-  { name: 'J.R.R. Tolkien', country: 'UK', born: 1892 },
-  { name: 'Stephen Hawking', country: 'UK', born: 1942 },
-  { name: 'Yuval Noah Harari', country: 'Israel', born: 1976 },
-  { name: 'Patrick Rothfuss', country: 'USA', born: 1973 },
-  { name: 'Tara Westover', country: 'USA', born: 1986 },
-  { name: 'Orhan Pamuk', country: 'Turkey', born: 1952 },
+  { name: 'Frank Herbert', born: 1920 },
+  { name: 'J.R.R. Tolkien', born: 1892 },
+  { name: 'Stephen Hawking', born: 1942 },
+  { name: 'Yuval Noah Harari', born: 1976 },
+  { name: 'Patrick Rothfuss', born: 1973 },
+  { name: 'Tara Westover', born: 1986 },
+  { name: 'Orhan Pamuk', born: 1952 },
 ];
 
 // author is written as a name here and replaced with the real _id below
@@ -34,9 +35,8 @@ async function seed() {
   await connectDB();
   await Book.deleteMany({});
   await Author.deleteMany({});
-  // create the unique indexes before inserting so the rules hold from the start
-  await Author.syncIndexes();
-  await Book.syncIndexes();
+  // build the unique indexes before inserting, so the rules hold from the start
+  await Promise.all([Author.init(), Book.init()]);
 
   const savedAuthors = await Author.insertMany(authors);
   const idByName = new Map(savedAuthors.map((a) => [a.name, a._id]));
