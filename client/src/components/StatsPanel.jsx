@@ -14,13 +14,6 @@ function StatsPanel({ stats, error }) {
           <span key={genre} className="chip">{genre}: {count}</span>
         ))}
       </div>
-      {stats.topTags?.length > 0 && (
-        <div className="genres">
-          {stats.topTags.map(({ tag, count }) => (
-            <span key={tag} className="chip">#{tag}: {count}</span>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

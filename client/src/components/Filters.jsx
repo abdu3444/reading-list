@@ -6,10 +6,10 @@ function Filters({ value, authors, onChange }) {
 
   return (
     <div className="filters">
-      <input type="search" placeholder="Search title or author" value={value.q} onChange={set('q')} />
+      <input type="search" placeholder="Search in titles" value={value.q} onChange={set('q')} />
       <select value={value.author} onChange={set('author')}>
         <option value="">All authors</option>
-        {authors.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.bookCount})</option>)}
+        {authors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
       </select>
       <input placeholder="Tag" value={value.tag} onChange={set('tag')} />
       <select value={value.genre} onChange={set('genre')}>
@@ -22,9 +22,8 @@ function Filters({ value, authors, onChange }) {
         <option value="false">Not read</option>
       </select>
       <select value={value.sort} onChange={set('sort')}>
-        <option value="">Sort: added</option>
+        <option value="">Sort: date added</option>
         <option value="title">Sort: title</option>
-        <option value="author">Sort: author</option>
         <option value="year">Sort: year</option>
         <option value="rating">Sort: rating</option>
       </select>

@@ -5,6 +5,8 @@ import Filters from './components/Filters.jsx'
 import BookForm from './components/BookForm.jsx'
 import StatsPanel from './components/StatsPanel.jsx'
 import Pagination from './components/Pagination.jsx'
+import AuthorPanel from './components/AuthorPanel.jsx'
+import ErrorMessage from './components/ErrorMessage.jsx'
 import { getAuthors } from './api/authors.js'
 
 const EMPTY_FILTERS = { q: '', author: '', tag: '', genre: '', read: '', sort: '', order: 'asc' }
@@ -42,7 +44,7 @@ function App() {
       await request()
       reload()
     } catch (err) {
-      setActionError(err.message)
+      setActionError(err)
     } finally {
       setBusyId(null)
     }
@@ -104,7 +106,7 @@ function App() {
     getAuthors(controller.signal)
       .then(setAuthors)
       .catch((err) => {
-        if (err.name !== 'AbortError') setActionError(`Authors: ${err.message}`)
+        if (err.name !== 'AbortError') setActionError(err)
       })
     return () => controller.abort()
   }, [reloadKey])
@@ -138,8 +140,9 @@ function App() {
       ) : (
         <BookForm authors={authors} onSubmit={handleCreate} />
       )}
+      <AuthorPanel authors={authors} onChanged={reload} />
       <Filters value={filters} authors={authors} onChange={changeFilters} />
-      {actionError && <p className="error">{actionError}</p>}
+      <ErrorMessage error={actionError} />
       {loading && <p>Loading books...</p>}
       {error && <p className="error">Error: {error}</p>}
       {!loading && !error && books.length === 0 && <p>No books found.</p>}
