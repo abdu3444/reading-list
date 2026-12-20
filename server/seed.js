@@ -1,9 +1,19 @@
-// seed.js - empties both collections and inserts the starting data.
+// seed.js - empties the books, authors and users collections and inserts the starting data:
+// two normal users, one administrator, 7 authors and 12 books spread over the two users.
+// The users' password comes from SEED_PASSWORD (server/.env), never from this file.
 // Run with: npm run seed   (MongoDB must be running: docker compose up -d)
 // Safe to run again and again: it always starts from empty collections.
 import { connectDB, disconnectDB } from './db.js';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
+import User from './models/User.js';
+import { hashPassword, checkPassword } from './handlers/auth.js';
+
+const USERS = [
+  { email: 'ayse@example.com', role: 'user' },
+  { email: 'mehmet@example.com', role: 'user' },
+  { email: 'admin@example.com', role: 'admin' },
+];
 
 const authors = [
   { name: 'Frank Herbert', born: 1920 },
@@ -32,20 +42,32 @@ const books = [
 ];
 
 async function seed() {
+  const password = process.env.SEED_PASSWORD;
+  if (!password) throw new Error('SEED_PASSWORD is not set (see server/.env.example)');
+  const problem = checkPassword(password);
+  if (problem) throw new Error(`SEED_PASSWORD: ${problem}`);
+
   await connectDB();
   await Book.deleteMany({});
   await Author.deleteMany({});
-  // build the unique indexes before inserting, so the rules hold from the start
-  await Promise.all([Author.init(), Book.init()]);
+  await User.deleteMany({});
+  // syncIndexes also drops the old A10 index (title + author without owner)
+  await Promise.all([Author.syncIndexes(), Book.syncIndexes(), User.syncIndexes()]);
+
+  const passwordHash = await hashPassword(password); // bcrypt, cost 12
+  const users = await User.insertMany(USERS.map((u) => ({ ...u, passwordHash })));
+  const [ayse, mehmet] = users;
 
   const savedAuthors = await Author.insertMany(authors);
   const idByName = new Map(savedAuthors.map((a) => [a.name, a._id]));
 
   const savedBooks = await Book.insertMany(
-    books.map((b) => ({ ...b, author: idByName.get(b.author) })),
+    // even positions belong to the first user, odd positions to the second
+    books.map((b, i) => ({ ...b, author: idByName.get(b.author), owner: i % 2 === 0 ? ayse._id : mehmet._id })),
   );
 
-  console.log(`Inserted ${savedAuthors.length} authors and ${savedBooks.length} books`);
+  console.log(`Inserted ${users.length} users (${USERS.map((u) => u.email).join(', ')}),`);
+  console.log(`${savedAuthors.length} authors and ${savedBooks.length} books`);
 }
 
 seed()
