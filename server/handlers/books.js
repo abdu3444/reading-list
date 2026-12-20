@@ -4,7 +4,7 @@ import Book from '../models/Book.js';
 import Author from '../models/Author.js';
 import { HttpError } from '../middleware/errors.js';
 import { parseListQuery } from '../listQuery.js';
-import { checkId, checkBody, pick } from './common.js';
+import { checkBody, pick } from './common.js';
 
 const FIELDS = ['title', 'author', 'year', 'genre', 'read', 'rating', 'tags'];
 const AUTHOR_FIELDS = 'name'; // what populate() puts into book.author
@@ -21,10 +21,11 @@ async function checkAuthor(author) {
   }
 }
 
-async function findBook(id) {
-  checkId(id);
-  const book = await Book.findById(id);
-  if (!book) throw new HttpError(404, `book ${id} not found`);
+// every book query includes the owner: another user's book is a 404, exactly like
+// a book that does not exist (the client cannot tell the two apart)
+async function findOwnBook(req) {
+  const book = await Book.findOne({ _id: req.params.id, owner: req.user._id });
+  if (!book) throw new HttpError(404, `book ${req.params.id} not found`);
   return book;
 }
 
@@ -32,6 +33,7 @@ async function findBook(id) {
 export async function listBooks(req, res) {
   const q = parseListQuery(req.query);
   if (q.error) throw new HttpError(400, q.error);
+  q.filter.owner = req.user._id; // only the caller's books, in the page and in the count
 
   // the page and the count run at the same time
   const [books, total] = await Promise.all([
@@ -49,7 +51,7 @@ export async function listBooks(req, res) {
 }
 
 export async function getBook(req, res) {
-  const book = await findBook(req.params.id);
+  const book = await findOwnBook(req);
   await book.populate('author', AUTHOR_FIELDS);
   res.json(book);
 }
@@ -59,7 +61,8 @@ export async function createBook(req, res) {
   checkBody(req.body);
   const data = pick(req.body, FIELDS);
   await checkAuthor(data.author);
-  const book = await Book.create(data); // schema validation + unique index (409)
+  // the owner comes from the token; an "owner" in the body was already dropped by pick()
+  const book = await Book.create({ ...data, owner: req.user._id }); // validation + unique index (409)
   await book.populate('author', AUTHOR_FIELDS);
   res.status(201).location(`/api/books/${book.id}`).json(book);
 }
@@ -67,7 +70,7 @@ export async function createBook(req, res) {
 // PUT /api/books/:id - a complete body; optional fields that are missing get their defaults
 export async function replaceBook(req, res) {
   checkBody(req.body);
-  const book = await findBook(req.params.id);
+  const book = await findOwnBook(req);
   const data = pick(req.body, FIELDS);
   await checkAuthor(data.author);
 
@@ -89,7 +92,7 @@ export async function replaceBook(req, res) {
 // PATCH /api/books/:id - only the fields sent change; save() checks the rating rule
 export async function updateBook(req, res) {
   checkBody(req.body);
-  const book = await findBook(req.params.id);
+  const book = await findOwnBook(req);
   const data = pick(req.body, FIELDS);
   await checkAuthor(data.author);
 
@@ -101,8 +104,7 @@ export async function updateBook(req, res) {
 
 // DELETE /api/books/:id - 204 with no body
 export async function deleteBook(req, res) {
-  checkId(req.params.id);
-  const deleted = await Book.findByIdAndDelete(req.params.id);
+  const deleted = await Book.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
   if (!deleted) throw new HttpError(404, `book ${req.params.id} not found`);
   res.status(204).end();
 }

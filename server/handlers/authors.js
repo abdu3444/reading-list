@@ -2,12 +2,11 @@
 import Author from '../models/Author.js';
 import Book from '../models/Book.js';
 import { HttpError } from '../middleware/errors.js';
-import { checkId, checkBody, pick } from './common.js';
+import { checkBody, pick } from './common.js';
 
 const FIELDS = ['name', 'born'];
 
 async function findAuthor(id) {
-  checkId(id);
   const author = await Author.findById(id);
   if (!author) throw new HttpError(404, `author ${id} not found`);
   return author;
@@ -36,7 +35,8 @@ export async function updateAuthor(req, res) {
   res.json(author);
 }
 
-// MongoDB does not stop us from deleting a referenced author: our own check does
+// MongoDB does not stop us from deleting a referenced author: our own check does.
+// The count is over the books of every user, not only the admin's.
 export async function deleteAuthor(req, res) {
   const author = await findAuthor(req.params.id);
   const count = await Book.countDocuments({ author: author._id });

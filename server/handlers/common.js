@@ -1,11 +1,5 @@
 // handlers/common.js - small checks shared by the route handlers
-import mongoose from 'mongoose';
 import { HttpError } from '../middleware/errors.js';
-
-// a malformed id is a 400; a well-formed id that matches nothing is a 404 (in the handler)
-export function checkId(id) {
-  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'id is not a valid id');
-}
 
 export function checkBody(body) {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
