@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import ErrorMessage from './ErrorMessage.jsx'
 
 const GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy', 'other']
-const BLANK = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '', tags: '' }
+const BLANK = { title: '', author: '', year: '', genre: 'other', read: false, rating: '', tags: '' }
 
 // the book from the API has author: { id, name } and tags: [...]
 function toForm(book) {
@@ -48,7 +49,7 @@ function BookForm({ initialBook, authors, onSubmit, onCancel }) {
       await onSubmit(book)
       if (!initialBook) setForm(BLANK)
     } catch (err) {
-      setError(err.message)       // e.g. duplicate book or invalid year
+      setError(err)               // message + details, e.g. duplicate book or invalid year
     } finally {
       setPending(false)
     }
@@ -80,7 +81,7 @@ function BookForm({ initialBook, authors, onSubmit, onCancel }) {
         </button>
         {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
       </div>
-      {error && <p className="error">{error}</p>}
+      <ErrorMessage error={error} />
     </form>
   )
 }
