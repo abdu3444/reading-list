@@ -1,3 +1,236 @@
+# Reading List – Assignment 11 (users, JWT, roles)
+
+**Abdurrahman Gözen – 230408029**
+
+The Reading List is now multi-user. Users register and log in; the API recognises them with
+**JSON Web Tokens** (HS256), passwords are stored only as **bcrypt** hashes, every user works with
+their own books, and changing or deleting authors is reserved for administrators.
+
+- Previous version: tag `assignment10-final`. This version: tag `assignment11-final`.
+- Libraries added: `bcrypt`, `jsonwebtoken` (server) and `react-router` (client). No dotenv, no
+  `express.Router`, no Passport/sessions/cookies.
+
+## Install and run
+
+```bash
+docker compose up -d                  # MongoDB 8 (unchanged compose.yaml)
+
+cd server
+cp .env.example .env                  # then set JWT_SECRET, ADMIN_*, SEED_PASSWORD
+npm install
+npm run seed                          # users ayse@ / mehmet@ / admin@example.com (password = SEED_PASSWORD),
+                                      # 7 authors, 12 books split between ayse and mehmet
+npm run seed-admin                    # creates or replaces the administrator from ADMIN_EMAIL / ADMIN_PASSWORD
+npm run dev                           # http://localhost:3000
+npm test                              # middleware checks that need no database
+
+cd ../client
+cp .env.example .env                  # VITE_API_URL=http://localhost:3000/api
+npm install
+npm run dev                           # http://localhost:5173
+```
+
+| Variable (server/.env) | Meaning |
+|---|---|
+| `PORT`, `CLIENT_ORIGIN`, `MONGODB_URI` | as in Assignment 10 |
+| `JWT_SECRET` | at least 32 characters, otherwise the server stops before listening. Generate one: `node -e "import('node:crypto').then((c) => console.log(c.randomBytes(48).toString('base64url')))"` |
+| `JWT_EXPIRES_IN` | token lifetime, default `1h` |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | used by `npm run seed-admin` |
+| `SEED_PASSWORD` | password of the users created by `npm run seed` |
+
+Every script loads the file with `node --env-file=.env`. `.env` is in `.gitignore`.
+
+## File organization
+
+```
+server/
+  server.js               checks JWT_SECRET, connects, Model.init(), listens
+  app.js                  middleware order and every route (app.get / app.post ...)
+  models/User.js          email (unique, lower case), passwordHash (select: false), role
+  models/Book.js          + owner (required, immutable); unique index { owner, title, author }
+  models/toJSON.js        shared transform: id, no _id, no __v, never passwordHash
+  middleware/auth.js      signToken, requireAuth, requireRole, checkJwtSecret
+  middleware/logger.js    request logger
+  middleware/validateId.js
+  middleware/errors.js    HttpError (status, details, headers), translateDbError, errorHandler
+  handlers/auth.js        register, login, me (bcrypt cost 12, 72-byte limit, dummy hash)
+  handlers/books.js       every query includes the owner
+  handlers/authors.js, handlers/stats.js
+  seed.js, seed-admin.js
+  test/no-database.test.js
+client/src/
+  api/request.js          adds Authorization: Bearer, calls the unauthorized handler on a 401
+  api/auth.js             register, login, getMe
+  AuthContext.jsx         user, token, login, register, logout (+ useAuth)
+  ProtectedRoute.jsx      redirect to /login and back
+  pages/LoginPage.jsx     log in / register toggle
+  pages/BooksPage.jsx     the books page (email, role, log out)
+```
+
+## Middleware order (app.js)
+
+| # | Middleware | Why here |
+|---|---|---|
+| 1 | `requestLogger` | first, so every request is logged with its final status, also the refused ones |
+| 2 | `cors({ origin: CLIENT_ORIGIN })` | before requireAuth: the browser's OPTIONS preflight carries no token and must still get the CORS headers |
+| 3 | `express.json()` | before every route that reads `req.body` |
+| 4 | `POST /api/auth/register`, `POST /api/auth/login` | public routes, registered before the protected prefixes |
+| 5 | `app.use('/api/me' \| '/api/books' \| '/api/authors' \| '/api/stats', requireAuth)` | on path prefixes, so a route added later under them is protected automatically |
+| 6 | `validateId` on every `:id` route | a malformed id is a 400 before any query |
+| 7 | `requireRole('admin')` on PATCH/DELETE author | after requireAuth, because it reads `req.user.role` |
+| 8 | `/api` 404 fallback | after all routes |
+| 9 | `errorHandler` (four parameters) | last: malformed JSON, 400/401/403/404/409, and 500 without details |
+
+## Rules implemented
+
+- **Register** `{ email, password }` → 201 with the user (no hash, no token). Password: a string of at
+  least 8 characters and at most **72 bytes** (`Buffer.byteLength`), because bcrypt only uses the first
+  72 bytes — two passwords that differ only after byte 72 would have the same hash. Hashed with cost
+  12. `role` and every other field in the body are ignored. A duplicate email is a 409 from the
+  unique index (11000).
+- **Login** → 200 `{ token, user }`. Unknown email and wrong password give the same
+  `401 { "error": "Invalid email or password" }` with `WWW-Authenticate: Bearer`; for an unknown email
+  the password is still compared against a dummy hash so both take about the same time. A missing or
+  non-string field is a 400. The email is compared in lower case.
+- **Token**: `{ sub: <user id>, role }`, HS256, expires after `JWT_EXPIRES_IN`; verified with
+  `algorithms: ['HS256']`. `jwt.decode` is never used.
+- **requireAuth**: any client problem (no header, wrong scheme, tampered, expired, user deleted) →
+  generic `401 Authentication required` + `WWW-Authenticate: Bearer`. A database error while loading
+  the user → `next(err)` → 500.
+- **Books**: every query has `owner: req.user._id` (list, count, one, update, delete, stats). Another
+  user's book is a 404, the same as a missing one. The owner comes from the token; an `owner` in the
+  body is dropped and the field is `immutable`. Uniqueness is per owner.
+- **Authors**: any logged-in user may list, read and add; PATCH and DELETE need `admin` (else 403).
+  Deleting an author who still has books (of any user) is a 409.
+- **Admins** only come from `npm run seed-admin`.
+
+## Checked in this repository
+
+`npm test` (Node's test runner, no database: every database call fails on purpose):
+
+```
+ok 1 - preflight for a request with Authorization needs no token
+ok 2 - GET /api/books without a token is 401 with WWW-Authenticate
+ok 3 - GET /api/books/abc without a token is 401 with WWW-Authenticate
+ok 4 - GET /api/authors without a token is 401 with WWW-Authenticate
+ok 5 - GET /api/stats without a token is 401 with WWW-Authenticate
+ok 6 - GET /api/me without a token is 401 with WWW-Authenticate
+ok 7 - GET /api/books/x/later-route without a token is 401 with WWW-Authenticate
+ok 8 - tampered, expired and wrongly signed tokens are 401
+ok 9 - a database error while loading the user is a 500, not a 401
+ok 10 - malformed JSON is a 400 JSON error
+ok 11 - login and register check their fields before touching the database
+ok 12 - unknown /api routes are 404 JSON
+# tests 12
+# pass 12
+# fail 0
+```
+
+Client, with a mocked API in Chromium (Playwright): a visitor opening `/?genre=fiction` is sent to
+`/login`; a wrong password shows "Invalid email or password"; after logging in the page returns to
+`/?genre=fiction` and shows "Signed in as ayse@example.com user"; a normal user sees no
+rename/delete buttons for authors, the admin does; localStorage holds only `token` and `user`; after a
+reload the first requests already carry `Authorization: Bearer`; when the API answers 401 the client
+goes to `/login` with "Your session has expired. Please log in again."; Log out clears the session.
+
+## Testing evidence (Section 7)
+
+> **To be completed on my own computer** (Docker + the running server). Real output only.
+
+```bash
+# 1-2  201 register (no hash) / register with "role":"admin" -> still "user"
+curl --include -X POST http://localhost:3000/api/auth/register -H "Content-Type: application/json" -d '{"email":"zeynep@example.com","password":"long-enough-1"}'
+curl --include -X POST http://localhost:3000/api/auth/register -H "Content-Type: application/json" -d '{"email":"hacker@example.com","password":"long-enough-1","role":"admin"}'
+# 3-4  409 duplicate email / 400 invalid email or short password
+# 5-7  200 login / 401 wrong password / 401 unknown email (compare the two)
+# 8-9  200 GET /api/me / 401 without a token
+# 10-11 401 tampered token (role changed to admin in the payload) / 401 expired token (JWT_EXPIRES_IN=5s)
+# 12   404 for mehmet's book with ayse's token
+# 13   POST /api/books with "owner":"<mehmet id>" using ayse's token -> owner is ayse
+# 14   403 DELETE /api/authors/<id> as a user, then 204 or 409 as the admin
+# 15   GET /api/stats as ayse and as mehmet
+```
+```
+TODO (my computer): paste the curl --include output
+```
+
+```
+db.users.findOne()   TODO: output — email, passwordHash (bcrypt "$2b$12$..."), role; no password
+db.books.findOne()   TODO: output — owner and author are ObjectIds
+```
+
+Preflight (browser Network tab): TODO — the `OPTIONS /api/books` request before a `GET` with
+`Authorization`, answered `204` with `Access-Control-Allow-Origin: http://localhost:5173` and
+`Access-Control-Allow-Headers: authorization`.
+
+## Reasoning questions (Section 8)
+
+> Experiments run on my computer; the **Observed** lines are filled in after running them.
+
+**1. Order.** If `cors` were registered after `requireAuth`, the browser's OPTIONS preflight (which
+never carries the Authorization header) would be answered 401 without CORS headers, so the browser
+would block the real request before it is sent. **Observed:** TODO (console message, which request failed first)
+
+**2. Hashing.** SHA-256 is designed to be fast, so an attacker can try billions of guesses per second;
+bcrypt is slow on purpose, has a cost factor and a built-in salt. Every +1 in cost doubles the time.
+**Observed:** cost 10 = TODO ms, cost 14 = TODO ms on my computer. The login route pays this once per
+attempt; an attacker pays it for every guess.
+
+**3. Tampering.** Changing the role in the payload without re-signing breaks the HMAC signature, so
+`jwt.verify` throws `JsonWebTokenError: invalid signature` and the API answers 401 (checked in
+`npm test`). `jwt.decode` would just return the payload with `role: "admin"` without checking the
+signature, so it must never be used for decisions. **Observed with curl:** TODO
+
+**4. Status codes.** 401: `GET /api/books` without a token — we do not know who is asking (403 would
+mean we know and refuse; 404 would hide that a login is needed). 403: a user deleting an author — we
+know who it is and the role is not enough (401 would ask for a login that would not help; 404 is wrong
+because the author exists and everyone may read it). 404: ayse asking for mehmet's book — to her the
+book does not exist (403 would tell her that the id is real).
+
+**5. Login messages.** Same status, same body and same `WWW-Authenticate` header for both cases; the
+dummy-hash comparison keeps the time close. **Observed:** TODO (times over several runs). What can
+still leak: the register route (409 tells that an email exists) and small timing differences.
+
+**6. Logout.** Logging out only deletes the token in the browser; the token itself stays valid until
+it expires, because the server keeps no list of tokens. **Observed:** TODO (curl with the old token).
+To invalidate it the server would need a deny-list (or a per-user token version) checked in
+requireAuth, or short-lived tokens with refresh tokens.
+
+**7. Token storage.** The client keeps `{ token, user }` in `localStorage`. Any script running on the
+page (an XSS attack) could read it. In an `httpOnly` cookie, JavaScript cannot read the token, but the
+browser sends the cookie automatically with every request, which brings CSRF (cross-site request
+forgery) and needs SameSite settings or CSRF tokens, plus CORS with credentials.
+
+## Self-study notes
+
+- **72 bytes:** bcrypt's algorithm only takes the first 72 bytes of the key. I count bytes with
+  `Buffer.byteLength(password, 'utf8')` (Turkish letters such as "ğ" are 2 bytes) and refuse longer
+  passwords with a 400 instead of silently cutting them.
+- **Timing:** for an unknown email the login compares the password with `DUMMY_HASH` (a cost-12 hash
+  made at start-up), so both paths run one bcrypt comparison.
+- **Random secret:** `crypto.randomBytes(48).toString('base64url')` gives 64 characters.
+- **jwt.verify:** with `algorithms: ['HS256']` a token with `alg: none` or another algorithm is refused;
+  the errors are `TokenExpiredError` (expired), `JsonWebTokenError` (bad signature, malformed) and
+  `NotBeforeError`. All become the same 401.
+- **WWW-Authenticate:** RFC 9110 says a 401 response must contain it; `Bearer` tells the client which
+  scheme to use.
+- **Expired token for tests:** `JWT_EXPIRES_IN=5s` in `.env`, log in, wait, call `/api/me`; in
+  `npm test` a token signed with `expiresIn: -10`.
+- **Refresh tokens (not implemented):** a short-lived access token (minutes) plus a long-lived refresh
+  token stored safely; when the access token expires, the client asks for a new one with the refresh
+  token, and the server can revoke refresh tokens.
+
+## Challenges
+
+- Making the token available before the first request after a reload: `AuthContext` reads
+  localStorage when the module loads and passes the token to `request.js` at once.
+- Telling a database error from a bad token in `requireAuth`: `jwt.verify` errors are 401, but an
+  error from `User.findById` goes to `next(err)` and becomes a 500.
+- Changing the unique index to include the owner: `npm run seed` calls `syncIndexes()` so the old
+  Assignment 10 index is dropped.
+
+---
+
 # Reading List – Assignment 10 (MongoDB + Mongoose)
 
 **Abdurrahman Gözen – 230408029**
