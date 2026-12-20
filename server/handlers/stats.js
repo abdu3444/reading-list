@@ -1,8 +1,9 @@
-// handlers/stats.js - GET /api/stats, computed by MongoDB on every request
+// handlers/stats.js - GET /api/stats for the logged-in user, computed by MongoDB on every request
 import Book from '../models/Book.js';
 
 export async function getStats(req, res) {
   const [result] = await Book.aggregate([
+    { $match: { owner: req.user._id } }, // only the caller's books
     {
       $facet: {
         totals: [
