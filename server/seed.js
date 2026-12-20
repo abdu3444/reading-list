@@ -1,6 +1,5 @@
 // seed.js - empties both collections and inserts the starting data.
 // Run with: npm run seed   (MongoDB must be running: docker compose up -d)
-import 'dotenv/config';
 import { connectDB, disconnectDB } from './db.js';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
