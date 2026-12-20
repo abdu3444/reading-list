@@ -1,57 +1,54 @@
-// middleware/errors.js - turns database and parsing errors into the API's
-// usual { error } responses. Registered last in server.js (four parameters).
+// middleware/errors.js - turning errors into { error, details? } responses
 import mongoose from 'mongoose';
 
+// an error with an HTTP status, thrown by our own checks in the routes
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, details) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 
-// translate one error into [status, message]; exported so it can be tested
-export function translateError(err) {
-  // our own errors thrown in the routes
-  if (err instanceof HttpError) return [err.status, err.message];
-
-  // token problems from jsonwebtoken (requireAuth)
-  if (err.name === 'TokenExpiredError') return [401, 'token has expired, please log in again'];
-  if (err.name === 'JsonWebTokenError' || err.name === 'NotBeforeError') return [401, 'token is not valid'];
-
-  // malformed JSON body (thrown by express.json())
-  if (err.type === 'entity.parse.failed') return [400, 'request body is not valid JSON'];
-
-  // schema rules failed: list every message, like validate.js did
+// The one helper that translates database errors. Returns
+// { status, body } for errors the client caused, or null for real server errors.
+export function translateDbError(err) {
   if (err instanceof mongoose.Error.ValidationError) {
-    const messages = Object.values(err.errors).map((e) =>
+    // one message per failing field
+    const details = Object.values(err.errors).map((e) =>
       e instanceof mongoose.Error.CastError ? `${e.path} has the wrong type` : e.message,
     );
-    return [400, messages.join('; ')];
+    return { status: 400, body: { error: 'Validation failed', details } };
   }
-
-  // a value that cannot be converted, e.g. "abc" used as an ObjectId
   if (err instanceof mongoose.Error.CastError) {
-    return [400, `${err.path === '_id' ? 'id' : err.path} is not valid`];
+    return { status: 400, body: { error: `${err.path === '_id' ? 'id' : err.path} is not valid` } };
   }
-
-  // unique index broken (title + author, or author name)
-  if (err.code === 11000) {
-    if (err.keyPattern?.name) return [409, 'an author with the same name already exists'];
-    if (err.keyPattern?.email) return [409, 'an account with this email already exists'];
-    return [409, 'a book with the same title and author already exists'];
+  if (err?.code === 11000) {
+    // comes from the unique index, never from a search before the insert
+    const message = err.keyPattern?.name
+      ? 'an author with this name already exists'
+      : 'this author already has a book with this title';
+    return { status: 409, body: { error: message } };
   }
-
-  // MongoDB is not reachable
-  if (err.name === 'MongooseServerSelectionError' || err.name === 'MongoNetworkError') {
-    return [503, 'database is not available'];
-  }
-
-  return [500, 'Something went wrong'];
+  return null;
 }
 
+// four parameters: Express recognises this as the error-handling middleware
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
-  const [status, message] = translateError(err);
-  if (status >= 500) console.error(err);
-  res.status(status).json({ error: message });
+  if (err instanceof HttpError) {
+    const body = { error: err.message };
+    if (err.details) body.details = err.details;
+    return res.status(err.status).json(body);
+  }
+  // malformed JSON body (from express.json())
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'request body is not valid JSON' });
+  }
+  const translated = translateDbError(err);
+  if (translated) return res.status(translated.status).json(translated.body);
+
+  // a real server error: log it here, never send the details
+  console.error(err);
+  return res.status(500).json({ error: 'Something went wrong' });
 }

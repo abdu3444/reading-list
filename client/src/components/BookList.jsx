@@ -1,11 +1,9 @@
 // BookList - shows the books; actions are passed in as props
-// canChange(book): only the owner or an admin gets the action controls
-function BookList({ books, busyId, onEdit, onToggleRead, onRate, onDelete, onTagClick, canChange }) {
+function BookList({ books, busyId, onEdit, onToggleRead, onRate, onDelete, onTagClick }) {
   return (
     <ul className="book-list">
       {books.map((book) => {
         const busy = busyId === book.id
-        const mine = canChange(book)
         return (
           <li key={book.id} className="book">
             <div className="book-main">
@@ -22,7 +20,7 @@ function BookList({ books, busyId, onEdit, onToggleRead, onRate, onDelete, onTag
                 </div>
               )}
             </div>
-            {mine && <div className="book-actions">
+            <div className="book-actions">
               <label>
                 <input
                   type="checkbox"
@@ -44,7 +42,7 @@ function BookList({ books, busyId, onEdit, onToggleRead, onRate, onDelete, onTag
               </select>
               <button disabled={busy} onClick={() => onEdit(book)}>Edit</button>
               <button disabled={busy} onClick={() => onDelete(book)}>Delete</button>
-            </div>}
+            </div>
           </li>
         )
       })}

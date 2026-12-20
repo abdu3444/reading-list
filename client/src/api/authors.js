@@ -1,5 +1,6 @@
-// authors.js - requests for /api/authors (uses the same helper as books.js)
-import { request } from './books.js'
+// authors.js - requests for /api/authors
+import { request } from './request.js'
 
 export const getAuthors = (signal) => request('/authors', { signal })
 export const createAuthor = (author) => request('/authors', { method: 'POST', body: author })
+export const deleteAuthor = (id) => request(`/authors/${id}`, { method: 'DELETE' })

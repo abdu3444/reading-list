@@ -6,7 +6,7 @@ services:
     image: mongo:8
     container_name: reading-list-mongo
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"   # only this computer can connect
     volumes:
       - mongo-data:/data/db
     healthcheck:
