@@ -1,10 +1,13 @@
-// AuthorPanel - add an author and delete authors. The list only changes after
-// the server confirms; a 409 (author still has books) shows the server's message.
+// AuthorPanel - every user may add an author; only an administrator sees the
+// buttons to rename or delete one (the server checks the same rule and answers 403).
+// The list only changes after the server confirms; a 409 shows the server's message.
 import { useState } from 'react'
-import { createAuthor, deleteAuthor } from '../api/authors.js'
+import { createAuthor, deleteAuthor, updateAuthor } from '../api/authors.js'
+import { useAuth } from '../AuthContext.jsx'
 import ErrorMessage from './ErrorMessage.jsx'
 
 function AuthorPanel({ authors, onChanged }) {
+  const { isAdmin } = useAuth()
   const [name, setName] = useState('')
   const [born, setBorn] = useState('')
   const [pending, setPending] = useState(false)
@@ -43,6 +46,21 @@ function AuthorPanel({ authors, onChanged }) {
     }
   }
 
+  async function handleRename(author) {
+    const name = window.prompt('New name for this author:', author.name)
+    if (name === null || name.trim() === author.name) return
+    setBusyId(author.id)
+    setError(null)
+    try {
+      await updateAuthor(author.id, { name })
+      onChanged()
+    } catch (err) {
+      setError(err) // 400 details, 409 duplicate name, or 403 for a non-admin
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <details className="author-panel">
       <summary>Authors ({authors.length})</summary>
@@ -56,7 +74,12 @@ function AuthorPanel({ authors, onChanged }) {
         {authors.map((a) => (
           <li key={a.id}>
             {a.name}{a.born ? ` (${a.born})` : ''}
-            <button disabled={busyId === a.id} onClick={() => handleDelete(a)}>Delete</button>
+            {isAdmin && (
+              <span className="author-actions">
+                <button disabled={busyId === a.id} onClick={() => handleRename(a)}>Rename</button>
+                <button disabled={busyId === a.id} onClick={() => handleDelete(a)}>Delete</button>
+              </span>
+            )}
           </li>
         ))}
       </ul>

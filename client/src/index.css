@@ -189,3 +189,50 @@ button.chip:hover {
 .error ul {
   margin: 0.25rem 0 0 1.2rem;
 }
+
+/* Assignment 11: header, login form */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.auth-form {
+  display: grid;
+  gap: 8px;
+  max-width: 340px;
+  margin: 3rem auto;
+  background: #fffdf8;
+  border: 1px solid #e4dccd;
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.notice {
+  background: #fff4d6;
+  border: 1px solid #e8cf86;
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  color: #6b4f2a;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.author-actions {
+  display: flex;
+  gap: 4px;
+}
