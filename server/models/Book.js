@@ -51,6 +51,13 @@ const bookSchema = new mongoose.Schema(
         },
       ],
     },
+    // the user the book belongs to; set by the server from the token, never from the body
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'owner is required'],
+      immutable: true, // cannot be changed by PUT or PATCH
+    },
     // embedded: tags belong to this book only
     tags: {
       type: [
@@ -69,10 +76,11 @@ const bookSchema = new mongoose.Schema(
   { timestamps: true, strict: true }, // strict: unknown fields in a body are dropped
 );
 
-// the same title (any upper/lower case) by the same author only once
+// per owner: the same title (any upper/lower case) by the same author only once for one user;
+// two different users may both have it
 bookSchema.index(
-  { title: 1, author: 1 },
-  { unique: true, collation: { locale: 'en', strength: 2 }, name: 'unique_title_author' },
+  { owner: 1, title: 1, author: 1 },
+  { unique: true, collation: { locale: 'en', strength: 2 }, name: 'unique_owner_title_author' },
 );
 
 bookSchema.set('toJSON', toJSONOptions);
