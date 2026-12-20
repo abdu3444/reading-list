@@ -190,10 +190,12 @@ in their own `.env`; no code changes.
   Test: add "Dune" and then "dune" for the same author → the second gives 409.
 - **Statistics with `$group`:** one aggregation (`$facet` with two `$group` stages) so MongoDB does
   the counting; the books are never all loaded into JavaScript. `$avg` ignores `null` ratings.
-- **`isValidObjectId` vs `isObjectIdOrHexString`:** `isValidObjectId` also accepts any 12-character
-  string and numbers (it checks if Mongoose *could* cast it); `isObjectIdOrHexString` only accepts
-  an ObjectId or a 24-character hex string. Both reject `"abc"`; I use `isValidObjectId` and
-  Mongoose's `CastError` as the second line of defence.
+- **`isValidObjectId` vs `isObjectIdOrHexString`:** `isValidObjectId` returns true for anything
+  Mongoose can cast to an ObjectId, which (tested with Mongoose 9) includes a 12-byte `Buffer` or
+  `Uint8Array`; `isObjectIdOrHexString` only accepts an ObjectId or a 24-character hex string. Both
+  return false for `"abc"`, `"aaaaaaaaaaaa"` and `123` in Mongoose 9. A route parameter is always a
+  string, so both work there; I use `isValidObjectId` and keep Mongoose's `CastError` as a second
+  line of defence.
 - **Query log:** `mongoose.set('debug', true)` prints every query; it shows the extra `authors.find`
   that `populate` sends.
 - **`lean()`:** returns plain objects instead of documents, so the `toJSON` transform does not run
